@@ -91,6 +91,27 @@ class OffsetAndMergeTests(unittest.TestCase):
         self.assertEqual(result, [])
 
 
+class GlinerFallbackSpanTests(unittest.TestCase):
+    def test_string_entities_mark_every_occurrence_in_the_text(self):
+        class FakeModel:
+            def extract_entities(self, text, labels, threshold, include_spans):
+                return {"entities": {"email": ["repeat@example.com"]}}
+
+        detector = bridge.Gliner2.__new__(bridge.Gliner2)
+        detector.model = FakeModel()
+
+        text = "Contact repeat@example.com, then repeat@example.com again."
+        spans = detector.find(text)
+
+        self.assertEqual(
+            [(span["start"], span["end"], span["label"]) for span in spans],
+            [
+                (7, 25, "private_email"),
+                (32, 50, "private_email"),
+            ],
+        )
+
+
 class ProfileTests(unittest.TestCase):
     def test_daily_profile_defaults(self):
         profile, config = bridge.validate_profile({"profile": "daily"})
