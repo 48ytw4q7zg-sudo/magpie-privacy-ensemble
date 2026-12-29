@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import path from "node:path";
 import {
   defaultInstallRoot,
   validateAccelerator,
@@ -16,9 +17,11 @@ test("profile and accelerator input are allow-listed", () => {
 });
 
 test("managed install root stays under local application data", () => {
+  const localData = path.resolve("test-local-appdata");
+  const expected = path.resolve(localData, "Magpie", "PrivacyEnsemble");
   assert.equal(
-    defaultInstallRoot({ LOCALAPPDATA: "C:\\Users\\test\\AppData\\Local" }, "C:\\Users\\test"),
-    "C:\\Users\\test\\AppData\\Local\\Magpie\\PrivacyEnsemble"
+    defaultInstallRoot({ LOCALAPPDATA: localData }, process.cwd()),
+    expected
   );
 });
 
