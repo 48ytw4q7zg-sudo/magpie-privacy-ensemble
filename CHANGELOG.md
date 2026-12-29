@@ -3,6 +3,7 @@
 ## 0.3.12 - 2026-12-29
 
 ### Fixed
+- Mark every occurrence when the GLiNER2 fallback returns entity strings without offsets, preventing repeated copies of the same PII from being left unredacted.
 - Synchronize the service, UI and page fallback revision to package version 0.3.12; remove stale 0.3.10 fallback metadata.
 
 ### Preserved
