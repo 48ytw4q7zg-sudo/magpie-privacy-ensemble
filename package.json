@@ -1,52 +1,23 @@
 {
   "name": "magpie-privacy-ensemble",
-  "version": "0.2.0",
-  "description": "Magpie local privacy model plugin: an AstrLink, GLiNER2 and Privacy Filter ensemble behind one pf-serve bridge.",
+  "version": "0.3.0",
+  "description": "Magpie local privacy model with automatic first-run installation of AstrLink Guard, GLiNER2-PII and OpenAI Privacy Filter.",
   "type": "module",
-  "keywords": [
-    "magpie",
-    "magpie-plugin",
-    "privacy",
-    "pii",
-    "redaction",
-    "anonymization",
-    "astrlink",
-    "gliner2",
-    "privacy-filter",
-    "local-model"
-  ],
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/48ytw4q7zg-sudo/magpie-privacy-ensemble.git"
-  },
-  "bugs": {
-    "url": "https://github.com/48ytw4q7zg-sudo/magpie-privacy-ensemble/issues"
-  },
+  "main": "./index.mjs",
+  "keywords": ["magpie", "magpie-plugin", "magpie-page", "privacy", "pii", "redaction", "anonymization", "local-model", "astrlink", "gliner2", "privacy-filter"],
+  "repository": {"type": "git", "url": "https://github.com/48ytw4q7zg-sudo/magpie-privacy-ensemble.git"},
+  "bugs": {"url": "https://github.com/48ytw4q7zg-sudo/magpie-privacy-ensemble/issues"},
   "license": "SEE LICENSE IN LICENSE",
-  "files": [
-    "bridge.py",
-    "scripts/run.cmd",
-    "scripts/setup.ps1",
-    "scripts/doctor.py",
-    "requirements.txt",
-    "requirements-cpu.txt",
-    "variants",
-    "docs",
-    "README.md",
-    "LICENSE",
-    "CHANGELOG.md",
-    "CONTRIBUTING.md",
-    "SECURITY.md"
-  ],
+  "files": ["index.mjs", "bridge.py", "service", "page", "scripts/run.cmd", "scripts/setup.ps1", "scripts/doctor.py", "requirements.txt", "requirements-cpu.txt", "variants", "docs", "README.md", "LICENSE", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md"],
   "magpie": {
     "name": "隐私集成脱敏 · AstrLink + GLiNER2 + Privacy Filter",
     "summary": {
-      "zh": "Windows 本地隐私模型插件，将 AstrLink Guard、GLiNER2-PII 与 OpenAI Privacy Filter 的文本检测结果合并为一个 Magpie 脱敏模型，提供日常、均衡与严格档位。",
-      "en": "A local Windows privacy-model plugin for Magpie. Combines AstrLink Guard, GLiNER2-PII and OpenAI Privacy Filter behind one pf-serve bridge, with daily, balanced and strict profiles."
+      "zh": "本地隐私模型集成。首次打开插件页面后自动安装 Python、所有依赖、AstrLink Guard、GLiNER2-PII、OpenAI Privacy Filter Q8 和 pf-serve，并自动登记为 Magpie 可选脱敏模型。默认严格档位，支持 CPU 与 NVIDIA CUDA 12.6。",
+      "en": "Local privacy model ensemble. On first opening its page, automatically installs Python, all dependencies, AstrLink Guard, GLiNER2-PII, OpenAI Privacy Filter Q8 and pf-serve, then registers itself as a selectable Magpie masking model. Strict profile by default; CPU and NVIDIA CUDA 12.6."
     },
-    "privacyModels": {
-      "command": "scripts/run.cmd",
-      "args": []
-    }
+    "page": {"title": "隐私集成脱敏", "titles": {"zh": "隐私集成脱敏", "en": "Privacy Ensemble"}, "file": "page/index.html", "icon": "page/icon.svg", "service": {"port": 39471, "option": "port"}},
+    "options": {"port": 39471, "profile": "strict", "accelerator": "auto"},
+    "privacyModels": {"command": "scripts/run.cmd", "args": []},
+    "permissions": []
   }
 }

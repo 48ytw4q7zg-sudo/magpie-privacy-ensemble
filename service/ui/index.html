@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Privacy Ensemble · 自动安装</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <main class="shell">
+    <header>
+      <div class="mark">P</div>
+      <div>
+        <h1>Magpie Privacy Ensemble</h1>
+        <p class="sub">本机隐私模型 · 自动安装向导</p>
+      </div>
+    </header>
+
+    <section class="status">
+      <div class="headline">
+        <strong id="state-title">正在准备自动安装…</strong>
+        <span id="percent">1%</span>
+      </div>
+      <div class="track"><i id="bar"></i></div>
+      <p id="message">正在检查本机环境。首次安装会下载所有运行依赖和三路模型。</p>
+      <div id="error" class="error" hidden></div>
+    </section>
+
+    <section class="details">
+      <h2>本次将自动安装</h2>
+      <ul>
+        <li>隔离的 Python 3.13 运行环境和全部固定版本依赖</li>
+        <li>AstrLink Guard（中文 / 英文快速检测）</li>
+        <li>GLiNER2-PII（多语言实体检测）</li>
+        <li>OpenAI Privacy Filter Q8 模型与 Magpie pf-serve 运行时</li>
+      </ul>
+      <p class="note">默认启用严格档位；检测和推理在本机执行。初次下载约需数 GB 空间，时长取决于网络和磁盘速度。</p>
+    </section>
+
+    <section class="logs">
+      <div class="log-heading">
+        <h2>安装日志</h2>
+        <span id="log-count">0 条</span>
+      </div>
+      <pre id="logs">正在启动…</pre>
+    </section>
+
+    <footer>
+      <button id="retry" hidden>重试安装</button>
+      <span id="footer-note">安装会在后台继续；关闭此页面不会主动取消下载。</span>
+    </footer>
+  </main>
+  <script src="/app.js"></script>
+</body>
+</html>

@@ -1,8 +1,10 @@
-# Windows x64, Python 3.13, NVIDIA CUDA 12.6 runtime.
-# Use requirements-cpu.txt for a CPU-only PyTorch installation.
---extra-index-url https://download.pytorch.org/whl/cu126
+# Windows x64 / Python 3.13 / NVIDIA CUDA 12.6.
+# Pins verified against upstream PyPI and PyTorch release information.
+--index-url https://download.pytorch.org/whl/cu126
+--extra-index-url https://pypi.org/simple
+torch==2.14.1
 numpy==2.5.5
 onnxruntime==1.32.0
 tokenizers==0.23.3
-gliner2==2.2.0
-torch==2.14.1+cu126
+gliner2==2.2.2
+huggingface_hub[cli]>=1.0,<2.0

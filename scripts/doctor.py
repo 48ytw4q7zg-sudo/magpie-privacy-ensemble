@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Check the local Python environment and the selected Magpie model directory."""
+"""Check the installed Python environment and selected Magpie model directory."""
 from __future__ import annotations
 
 import argparse
@@ -15,11 +15,8 @@ from bridge import read_profile  # noqa: E402
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--weights-root",
-        required=True,
-        help="absolute path to the selected model directory",
-    )
+    parser.add_argument("--weights-root", required=True, help="absolute selected model directory")
+    parser.add_argument("--python-only", action="store_true", help="skip model file checks")
     args = parser.parse_args()
 
     root = Path(args.weights_root).expanduser()
@@ -27,63 +24,48 @@ def main() -> int:
         parser.error("--weights-root must be an absolute path")
 
     errors = 0
-    warnings = 0
 
-    def report(label: str, ok: bool, detail: str, *, warning: bool = False) -> None:
-        nonlocal errors, warnings
-        state = "OK" if ok else ("WARN" if warning else "ERROR")
-        print(f"[{state}] {label}: {detail}")
+    def report(label: str, ok: bool, detail: str) -> None:
+        nonlocal errors
+        print(f"[{'OK' if ok else 'ERROR'}] {label}: {detail}")
         if not ok:
-            if warning:
-                warnings += 1
-            else:
-                errors += 1
+            errors += 1
 
     py_ok = sys.version_info[:2] == (3, 13)
     report("Python", py_ok, sys.version.split()[0] + " (required: 3.13.x)")
-
-    try:
-        profile, config = read_profile(str(root))
-    except (OSError, ValueError) as exc:
-        report("profile.json", False, str(exc))
-        print(f"\nSummary: {errors} error(s), {warnings} warning(s)")
-        return 1
-
-    report("model directory", root.is_dir(), str(root))
-    report("profile", True, f"{profile}; heavy={config['heavy']}")
-
-    def require_file(relative: str, description: str) -> None:
-        path = root / relative
-        report(description, path.is_file(), str(path))
-
-    def require_module(module: str) -> None:
+    for module in ("numpy", "onnxruntime", "tokenizers", "torch", "gliner2", "huggingface_hub"):
         available = importlib.util.find_spec(module) is not None
-        report(f"Python module {module}", available,
-               "installed" if available else "not installed")
+        report("Python module " + module, available, "installed" if available else "not installed")
 
-    require_module("numpy")
-    require_module("onnxruntime")
-    require_module("tokenizers")
-    require_file("astrlink/model_int8.onnx", "AstrLink ONNX model")
-    require_file("astrlink/tokenizer.json", "AstrLink tokenizer")
+    if not args.python_only:
+        try:
+            profile, config = read_profile(str(root))
+            report("profile.json", True, f"{profile}; heavy={config['heavy']}")
+        except (OSError, ValueError) as exc:
+            report("profile.json", False, str(exc))
 
-    if profile in ("balanced", "strict") and config["heavy"]:
-        require_module("torch")
-        require_module("gliner2")
+        report("model directory", root.is_dir(), str(root))
+
+        def require_file(relative: str, label: str) -> None:
+            file = root / relative
+            report(label, file.is_file(), str(file))
+
+        require_file("astrlink/model_int8.onnx", "AstrLink ONNX graph")
+        require_file("astrlink/model_int8.onnx_data", "AstrLink external weights")
+        require_file("astrlink/tokenizer.json", "AstrLink tokenizer")
         require_file("gliner2/config.json", "GLiNER2 config")
+        require_file("gliner2/encoder_config/config.json", "GLiNER2 encoder config")
         require_file("gliner2/model.safetensors", "GLiNER2 weights")
         require_file("gliner2/tokenizer.json", "GLiNER2 tokenizer")
+        require_file("privacy-filter-q8.gguf", "Privacy Filter Q8 weights")
+        pf = root / "pf-serve"
+        report("pf-serve executable",
+               (pf / "pf-serve.exe").is_file() or (pf / "pf-serve-vulkan.exe").is_file(),
+               str(pf))
 
-    if profile == "strict" and config["heavy"]:
-        vulkan = root / "pf-serve" / "pf-serve-vulkan.exe"
-        cpu = root / "pf-serve" / "pf-serve.exe"
-        report("pf-serve executable", vulkan.is_file() or cpu.is_file(),
-               str(vulkan if vulkan.is_file() else cpu))
-        require_file("privacy-filter-q8.gguf", "Privacy Filter GGUF weights")
-
-    print(f"\nSummary: {errors} error(s), {warnings} warning(s)")
+    print(f"\nSummary: {errors} error(s)")
     if errors:
-        print("Fix the required items above before selecting this model in Magpie.")
+        print("Fix the required items above and retry installation.")
         return 1
     print("Static checks passed. This diagnostic does not load model weights or run inference.")
     return 0

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="zh">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Magpie Privacy Ensemble</title>
+  <link rel="stylesheet" href="../service-placeholder.css">
+  <style>
+    :root { color-scheme: light dark; }
+    body { margin: 0; min-height: 100vh; display: grid; place-items: center; font: 14px/1.55 system-ui, sans-serif; background: Canvas; color: CanvasText; }
+    main { max-width: 520px; padding: 28px; text-align: center; }
+    .spinner { width: 24px; height: 24px; margin: 0 auto 14px; border: 2px solid #8886; border-top-color: #4c9ffe; border-radius: 50%; animation: spin .8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    p { color: GrayText; }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="spinner" aria-hidden="true"></div>
+    <strong>正在连接本机安装器…</strong>
+    <p>首次打开时会自动安装 Python、依赖和全部模型权重。下载只保存在本机。</p>
+  </main>
+  <script src="_magpie/bridge.js"></script>
+  <script src="boot.js"></script>
+</body>
+</html>

@@ -12,31 +12,46 @@ permissions:
 
 jobs:
   python:
-    name: Python 3.13 - ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
+    name: Python 3.13 tests
+    runs-on: windows-latest
     timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, ubuntu-latest]
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
-
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-
       - name: Compile Python sources
         run: python -m compileall -q bridge.py scripts tests
-
-      - name: Run dependency-free unit tests
+      - name: Run dependency-free Python tests
         run: python -m unittest discover -s tests -v
-
       - name: Validate package and profile JSON
         run: |
           python -c "import json,pathlib; json.loads(pathlib.Path('package.json').read_text(encoding='utf-8')); [json.loads(p.read_text(encoding='utf-8')) for p in pathlib.Path('variants').glob('*/profile.json')]"
-
       - name: Check diagnostic CLI
         run: python scripts/doctor.py --help
+
+  node:
+    name: Plugin page and manifest tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Test service validation and package metadata
+        run: node --test tests/*.test.mjs
+
+  powershell:
+    name: PowerShell installer syntax
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Parse setup script without running downloads
+        shell: pwsh
+        run: |
+          $null = [scriptblock]::Create((Get-Content scripts/setup.ps1 -Raw))
+          Write-Output "PowerShell setup script parsed successfully."

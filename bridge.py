@@ -564,9 +564,12 @@ def main():
 
     ast = os.path.join(root, "astrlink")
     gl = os.path.join(root, "gliner2")
-    exe = os.path.join(root, "pf-serve", "pf-serve-vulkan.exe")
-    if not os.path.exists(exe):
-        exe = os.path.join(root, "pf-serve", "pf-serve.exe")
+    pf_dir = os.path.join(root, "pf-serve")
+    pf_candidates = [
+        os.path.join(pf_dir, "pf-serve-vulkan.exe"),
+        os.path.join(pf_dir, "pf-serve.exe"),
+    ]
+    pf_candidates = [candidate for candidate in pf_candidates if os.path.isfile(candidate)]
     gguf = os.path.join(root, "privacy-filter-q8.gguf")
 
     slow_jobs = []
@@ -578,11 +581,21 @@ def main():
             detector.find("Contact Alice Johnson in Berlin about invoice 42.")
             return detector
         slow_jobs.append(("gliner2", make_gliner2))
-    if cfg["heavy"] and "privacy-filter" in wanted and os.path.isfile(exe) and os.path.isfile(gguf):
+    if cfg["heavy"] and "privacy-filter" in wanted and pf_candidates and os.path.isfile(gguf):
         def make_pf():
-            detector = PrivacyFilter(exe, gguf)
-            detector.find("Contact Alice Johnson in Berlin about invoice 42.")
-            return detector
+            failures = []
+            for candidate in pf_candidates:
+                detector = None
+                try:
+                    detector = PrivacyFilter(candidate, gguf)
+                    detector.find("Contact Alice Johnson in Berlin about invoice 42.")
+                    return detector
+                except Exception as exc:
+                    if detector is not None:
+                        detector.stop()
+                    failures.append("%s: %s" % (os.path.basename(candidate), exc))
+                    log("pf-serve candidate failed; trying fallback: %s" % failures[-1])
+            raise RuntimeError("no pf-serve candidate could start: %s" % "; ".join(failures))
         slow_jobs.append(("privacy-filter", make_pf))
 
     targets = finished[0] + len(slow_jobs)

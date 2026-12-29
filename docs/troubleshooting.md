@@ -1,67 +1,33 @@
 # Troubleshooting
 
-## Python 3.13 was not found
+## The plugin is installed but no model appears
 
-Install Python 3.13 x64 and ensure the Python launcher (py) is available, or ensure python resolves to Python 3.13. The launcher intentionally refuses arbitrary Python versions.
+Open the plugin page 隐私集成脱敏 in Magpie. The page starts the first-run installer. The page returns to Magpie and registers the model path through the page options API when installation succeeds. Then open Settings → Privacy & Security and select Privacy Ensemble.
 
-Run:
+If the page reports that Magpie cannot register model options, update Magpie. This plugin requires the magpie.page.service and magpie.options.get/set page bridge, plus magpie.privacyModels.
 
-~~~powershell
-py -3.13 --version
-~~~
+## Download fails
 
-Then recreate the environment if it was created with another Python version:
+Check that the machine can reach GitHub Releases, PyPI/PyTorch and Hugging Face through its network/proxy configuration. Reopen the plugin page and click Retry. The Hugging Face CLI and the runtime downloader keep partial files where possible; verified files are not downloaded again.
 
-~~~powershell
-Remove-Item -Recurse -Force .\.venv
-.\scripts\setup.ps1 -Mode cpu
-~~~
+If a specific file repeatedly fails SHA-256 verification, do not disable verification or use an unrelated mirror. Remove only the failed .part or archive in the local downloads folder and retry.
 
-## Magpie does not list the model
+## Not enough disk space
 
-- Confirm the plugin is enabled.
-- Confirm the plugin options contain a models array.
-- Check that every model ID is unique and uses lowercase letters, numbers, - or _.
-- Check that each path is absolute and exists.
-- Check that minScore, if present, is at least 0.5 and less than 1.
-- Restart Magpie after changing the bridge, profile or launcher.
+The installer downloads all three model backends even when the user later selects a lighter profile. Free at least 8 GB before starting; the model directory and Python environment remain outside the Magpie plugin package.
 
-## The bridge exits immediately
+## CUDA is unavailable
 
-Run the diagnostic command against the exact model folder selected in Magpie:
+Automatic mode installs CUDA 12.6 PyTorch only when nvidia-smi detects an NVIDIA driver. Otherwise it installs CPU PyTorch. If CUDA is installed but not usable at inference time, PyTorch falls back to CPU when GLiNER2 initializes. The plugin remains functional, with lower throughput.
 
-~~~powershell
-.\.venv\Scripts\python.exe .\scripts\doctor.py --weights-root C:\models\privacy\daily
-~~~
+## Privacy Filter does not start
 
-AstrLink is the bootstrap detector and is required by all shipped profiles. Confirm its ONNX model and tokenizer files are present and readable.
+The bridge tries pf-serve-vulkan first and falls back to pf-serve CPU if Vulkan startup fails. Check Windows security software quarantine and the model file privacy-filter-q8.gguf. Do not download a random pf-serve executable from an unofficial website.
 
-## GLiNER2 does not load
+## Model path or Python environment is missing
 
-- Confirm the selected profile is balanced or strict.
-- Confirm heavy is not set to false.
-- Confirm the local GLiNER2 folder includes its config, weight and tokenizer files.
-- Confirm the installed PyTorch and GLiNER2 modules match the chosen requirements file.
-- Without CUDA, inference falls back to CPU and can be slower.
+The model launcher uses the managed Python under the Magpie local application data directory. If that folder was removed or cleaned by a disk utility, reopen the plugin page and retry setup. The installer verifies the full model file set before writing install-result.json.
 
-## Privacy Filter does not load
+## Unsupported platform
 
-- Confirm the profile is strict and heavy is true.
-- Confirm privacy-filter-q8.gguf is at the root of the selected model directory.
-- Confirm pf-serve-vulkan.exe or pf-serve.exe is in the pf-serve subfolder.
-- Try the CPU executable when Vulkan initialization fails.
-- Keep the model directory readable and ensure antivirus software has not quarantined the executable.
-
-## Slow detector is disabled after a timeout
-
-The bridge enforces per-request cumulative budgets for GLiNER2 and Privacy Filter. A detector that times out or throws during inference is disabled until Magpie restarts the bridge process. This prevents one stuck inference call from blocking later requests indefinitely.
-
-Try a smaller batch, a lower-latency profile, a smaller model, CPU/GPU runtime changes, or a higher budget (up to 30 seconds). A higher budget increases the time the masking request may wait.
-
-## Results differ from the upstream model
-
-The adapter only forwards the six configured Magpie labels. It also rejects invalid spans and removes overlaps. The adapter currently ignores raw AstrLink IP, URL and date tags. Differences are expected when comparing raw model output with the final Magpie spans.
-
-## Logs and privacy
-
-The bridge logs status and errors to stderr. Do not enable ad-hoc input logging for debugging. Never paste real PII, access tokens, passwords or customer data into a public issue.
+Automatic setup is Windows x64 only in this release. The package does not install Linux/macOS pf-serve binaries.

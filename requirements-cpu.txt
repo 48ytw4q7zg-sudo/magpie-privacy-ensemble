@@ -1,7 +1,9 @@
-# Windows x64, Python 3.13, CPU-only PyTorch runtime.
---extra-index-url https://download.pytorch.org/whl/cpu
+# Windows x64 / Python 3.13 / CPU-only PyTorch.
+--index-url https://download.pytorch.org/whl/cpu
+--extra-index-url https://pypi.org/simple
+torch==2.14.1
 numpy==2.5.5
 onnxruntime==1.32.0
 tokenizers==0.23.3
-gliner2==2.2.0
-torch==2.14.1+cpu
+gliner2==2.2.2
+huggingface_hub[cli]>=1.0,<2.0
