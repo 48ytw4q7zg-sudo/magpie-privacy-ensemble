@@ -145,4 +145,6 @@ C:\models\privacy\<档位>\
 
 ## 许可与致谢
 
-本仓库的 `bridge.py` 与插件配置为原创代码。三路模型与 `pf-serve` 运行时来自各自上游项目，遵循其原始许可（GLiNER2-PII 与 OpenAI Privacy Filter 为 Apache-2.0，`privacy-filter.cpp` 运行时为 MIT），本仓库不重新分发这些权重与二进制。
+本项目（含 `bridge.py`、插件配置、启动脚本与文档）采用 **MIT + NO ANTHROPIC License (MITNA-Strict-1.0)**，SPDX 标识符 `LicenseRef-MITNA-Strict-1.0`，全文见仓库根目录的 [`LICENSE`](LICENSE)。它是带附加限制的自定义源码可用许可证，**不是** OSI 认可的开源许可证，也不等同于标准 MIT。许可证模板固定取自 [all_license_na](https://github.com/48ytw4q7zg-sudo/all_license_na/blob/main/licenses/MIT_NA_STRICT.md) 的提交 `94f0f02043094db065f2917fd4e66b4baecefef4`，仅替换了 `LICENSE` 原文中的版权年份与版权持有者占位符（`2026` / `Qxw`）。
+
+三路模型与 `pf-serve` 运行时来自各自上游项目，遵循其原始许可（GLiNER2-PII 与 OpenAI Privacy Filter 为 Apache-2.0，`privacy-filter.cpp` 运行时为 MIT），本仓库不重新分发这些权重与二进制。
