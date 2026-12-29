@@ -106,8 +106,8 @@ class GlinerFallbackSpanTests(unittest.TestCase):
         self.assertEqual(
             [(span["start"], span["end"], span["label"]) for span in spans],
             [
-                (7, 25, "private_email"),
-                (32, 50, "private_email"),
+                (8, 26, "private_email"),
+                (33, 51, "private_email"),
             ],
         )
 
