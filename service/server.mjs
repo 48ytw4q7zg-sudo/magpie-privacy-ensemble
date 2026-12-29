@@ -142,9 +142,29 @@ function tokenAllowed(request) {
   return got.length === want.length && crypto.timingSafeEqual(got, want);
 }
 
-async function readJson(request) {
-  const text = await request.text();
-  if (Buffer.byteLength(text, "utf8") > MAX_BODY) throw new Error("request body too large");
+export async function readJson(request) {
+  const reader = request.body?.getReader();
+  if (!reader) return {};
+
+  const chunks = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      const chunk = Buffer.from(value);
+      totalBytes += chunk.length;
+      if (totalBytes > MAX_BODY) {
+        await reader.cancel().catch(() => {});
+        throw new Error("request body too large");
+      }
+      chunks.push(chunk);
+    }
+  } finally {
+    try { reader.releaseLock(); } catch {}
+  }
+
+  const text = Buffer.concat(chunks, totalBytes).toString("utf8");
   try { return text ? JSON.parse(text) : {}; }
   catch { throw new Error("request body is not valid JSON"); }
 }

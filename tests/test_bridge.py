@@ -1,6 +1,7 @@
 import io
 import json
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -37,9 +38,36 @@ class ProtocolHelpersTests(unittest.TestCase):
         self.assertEqual(bridge.run_with_timeout(lambda: 42, 0.5, "unit"), 42)
 
     def test_call_with_timeout_stops_waiting(self):
+        release = threading.Event()
         with self.assertRaises(TimeoutError):
-            bridge.run_with_timeout(lambda: __import__("time").sleep(0.5),
-                                    0.02, "unit")
+            bridge.run_with_timeout(lambda: release.wait(0.5), 0.02, "unit")
+        release.set()
+
+    def test_timed_out_inference_workers_are_bounded_and_recover(self):
+        worker_count = bridge.MAX_INFERENCE_WORKERS
+        release = threading.Event()
+        start = threading.Barrier(worker_count)
+        errors = []
+
+        def occupy_slot():
+            start.wait(timeout=2)
+            try:
+                bridge.run_with_timeout(lambda: release.wait(2), 0.1, "blocked")
+            except TimeoutError:
+                errors.append("timeout")
+
+        callers = [threading.Thread(target=occupy_slot) for _ in range(worker_count)]
+        for caller in callers:
+            caller.start()
+        for caller in callers:
+            caller.join(timeout=2)
+
+        self.assertEqual(len(errors), worker_count)
+        with self.assertRaisesRegex(TimeoutError, "saturated"):
+            bridge.run_with_timeout(lambda: "must not start", 0.02, "overflow")
+
+        release.set()
+        self.assertEqual(bridge.run_with_timeout(lambda: "recovered", 1, "recovery"), "recovered")
 
 
 class OffsetAndMergeTests(unittest.TestCase):

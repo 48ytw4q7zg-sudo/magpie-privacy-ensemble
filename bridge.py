@@ -95,10 +95,22 @@ def read_optional_exact(stream, size):
     return first + read_exact(stream, size - 1)
 
 
+MAX_INFERENCE_WORKERS = 4
+_INFERENCE_SLOTS = threading.BoundedSemaphore(MAX_INFERENCE_WORKERS)
+
+
 def run_with_timeout(fn, timeout, detector_name):
-    """Wait for an inference call without blocking the protocol loop forever."""
-    if timeout <= 0:
+    """Bound background inference workers even when Python cannot cancel a timeout."""
+    if isinstance(timeout, bool) or not isinstance(timeout, (int, float)):
+        raise TimeoutError("%s has an invalid request budget" % detector_name)
+    timeout = float(timeout)
+    if not math.isfinite(timeout) or timeout <= 0:
         raise TimeoutError("%s budget exhausted" % detector_name)
+
+    deadline = time.monotonic() + timeout
+    if not _INFERENCE_SLOTS.acquire(timeout=timeout):
+        raise TimeoutError("%s inference capacity is saturated" % detector_name)
+
     result = queue.Queue(maxsize=1)
 
     def invoke():
@@ -106,11 +118,26 @@ def run_with_timeout(fn, timeout, detector_name):
             result.put((True, fn()))
         except BaseException as exc:
             result.put((False, exc))
+        finally:
+            # A timed-out function may keep running; its slot remains occupied
+            # until the actual inference exits, so repeated timeouts cannot spawn
+            # an unbounded number of background threads.
+            _INFERENCE_SLOTS.release()
 
-    threading.Thread(target=invoke, name="privacy-%s" % detector_name,
-                     daemon=True).start()
+    worker = threading.Thread(target=invoke, name="privacy-%s" % detector_name,
+                              daemon=True)
     try:
-        succeeded, value = result.get(timeout=timeout)
+        worker.start()
+    except BaseException:
+        _INFERENCE_SLOTS.release()
+        raise
+
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("%s exceeded its %.2fs request budget" %
+                           (detector_name, timeout))
+    try:
+        succeeded, value = result.get(timeout=remaining)
     except queue.Empty as exc:
         raise TimeoutError("%s exceeded its %.2fs request budget" %
                            (detector_name, timeout)) from exc

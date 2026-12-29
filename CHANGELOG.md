@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.11 - 2026-12-29
+
+### Fixed
+- Bound slow-detector background workers so timed-out inference cannot create an unbounded thread backlog. A worker slot is released only when the underlying call actually exits.
+- Enforce the 64 KiB setup API body limit while consuming the request stream; oversized payloads are cancelled before being fully buffered.
+
+### Tests
+- Cover inference-capacity saturation and recovery after timed-out workers finish.
+- Cover streamed UTF-8 JSON, malformed bodies and early cancellation of oversized requests.
+
 ## 0.3.10 - 2026-12-29
 
 ### Fixed

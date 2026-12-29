@@ -10,7 +10,8 @@ import {
   originAllowed,
   validateAccelerator,
   validateProfile,
-  validateReturnTo
+  validateReturnTo,
+  readJson
 } from "../service/server.mjs";
 
 test("profile and accelerator input are allow-listed", () => {
@@ -95,4 +96,38 @@ test("setup service blocks arbitrary framing", () => {
   const source = fs.readFileSync(new URL("../service/server.mjs", import.meta.url), "utf8");
   assert.match(source, /frame-ancestors 'none'/);
   assert.doesNotMatch(source, /frame-ancestors \* wails:/);
+});
+
+
+test("readJson enforces the body byte cap while consuming the request stream", async () => {
+  let cancelled = false;
+  const stream = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode("x".repeat(64 * 1024 + 1)));
+    },
+    cancel() {
+      cancelled = true;
+    }
+  });
+  const request = new Request("http://127.0.0.1/api/setup", {
+    method: "POST",
+    body: stream,
+    duplex: "half"
+  });
+  await assert.rejects(() => readJson(request), /request body too large/);
+  assert.equal(cancelled, true);
+});
+
+test("readJson parses valid streamed UTF-8 JSON and rejects malformed JSON", async () => {
+  const valid = new Request("http://127.0.0.1/api/setup", {
+    method: "POST",
+    body: JSON.stringify({ label: "中文", enabled: true })
+  });
+  assert.deepEqual(await readJson(valid), { label: "中文", enabled: true });
+
+  const invalid = new Request("http://127.0.0.1/api/setup", {
+    method: "POST",
+    body: "{not-json"
+  });
+  await assert.rejects(() => readJson(invalid), /not valid JSON/);
 });

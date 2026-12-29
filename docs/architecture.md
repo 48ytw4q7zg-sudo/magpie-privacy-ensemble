@@ -18,7 +18,7 @@ The plugin is a single Magpie external privacy-model launcher. It does not creat
 3. Emit one JSON hello line to stdout.
 4. Read a request count and each UTF-8 text payload.
 5. Batch AstrLink token windows across texts.
-6. Run slow detectors within their cumulative per-request budgets. A timed-out detector is disabled for the lifetime of the process because Python cannot safely cancel a running inference thread.
+6. Run slow detectors within their cumulative per-request budgets. At most four timed-out inference calls may remain active; each retains its worker slot until it actually exits, preventing repeated timeouts from creating unbounded threads. A fifth concurrent call fails closed with a capacity-saturated timeout.
 7. Validate label, confidence, byte offsets and overlap; encode one response frame.
 8. Write diagnostics only to stderr.
 
@@ -30,6 +30,6 @@ This intentionally favors a single unambiguous replacement span over overlapping
 
 ## Resource limits
 
-The protocol reader refuses batches above 256 texts, individual texts above 1 MiB and aggregate request bodies above 4 MiB. Slow detectors are skipped on texts above 20,000 bytes or batches above 40 texts. At most 512 spans are returned per text.
+The protocol reader refuses batches above 256 texts, individual texts above 1 MiB and aggregate request bodies above 4 MiB. Slow detectors are skipped on texts above 20,000 bytes or batches above 40 texts. At most 512 spans are returned per text. The local setup HTTP service enforces its 64 KiB JSON limit during streaming reads, cancelling an oversized body before buffering it in full.
 
 These are defensive application limits, not statements about Magpie's own maximum request size.
