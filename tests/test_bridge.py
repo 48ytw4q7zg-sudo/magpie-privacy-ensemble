@@ -99,6 +99,7 @@ class GlinerFallbackSpanTests(unittest.TestCase):
 
         detector = bridge.Gliner2.__new__(bridge.Gliner2)
         detector.model = FakeModel()
+        detector.labels = sorted(bridge.GLINER_LABELS)
 
         text = "Contact repeat@example.com, then repeat@example.com again."
         spans = detector.find(text)
