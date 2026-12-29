@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.9 - 2026-12-29
+
+### Fixed
+- Correct the changelog version assertion in the Node CI test to compare actual header lines rather than escaped newline text.
+
+## 0.3.8 - 2026-12-29
+
 ## 0.3.8 - 2026-12-29
 
 ### Fixed

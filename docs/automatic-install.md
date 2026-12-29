@@ -1,6 +1,6 @@
 # First-run automatic installation
 
-Project version: `0.3.8` (main submission 8).
+Project version: `0.3.9` (main submission 9).
 
 ## Find and install from Magpie
 

@@ -27,7 +27,8 @@ test("package version follows the project submission-count policy", () => {
   const policy = fs.readFileSync(new URL("../PROJECT_VERSIONING.md", import.meta.url), "utf8");
   const changelog = fs.readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8");
   assert.ok(policy.includes(pkg.version));
-  assert.ok(changelog.startsWith("# Changelog\\n\\n## " + pkg.version + " - 2026-12-29"));
+  const firstVersionEntry = changelog.split(/\r?\n/).find((line) => line.startsWith("## "));
+  assert.equal(firstVersionEntry, "## " + pkg.version + " - 2026-12-29");
 });
 
 test("the setup page only references packaged assets and does not inject HTML strings", () => {
