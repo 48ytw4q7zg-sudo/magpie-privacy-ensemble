@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  python:
+    name: Python 3.13 - ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Compile Python sources
+        run: python -m compileall -q bridge.py scripts tests
+
+      - name: Run dependency-free unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Validate package and profile JSON
+        run: |
+          python -c "import json,pathlib; json.loads(pathlib.Path('package.json').read_text(encoding='utf-8')); [json.loads(p.read_text(encoding='utf-8')) for p in pathlib.Path('variants').glob('*/profile.json')]"
+
+      - name: Check diagnostic CLI
+        run: python scripts/doctor.py --help

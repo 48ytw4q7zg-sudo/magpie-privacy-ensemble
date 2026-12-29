@@ -1,5 +1,5 @@
-# Python 3.13, Windows x64
-# torch 的 cu126 轮子来自 PyTorch 官方源；只用 CPU 时把版本换成 torch==2.14.1 即可
+# Windows x64, Python 3.13, NVIDIA CUDA 12.6 runtime.
+# Use requirements-cpu.txt for a CPU-only PyTorch installation.
 --extra-index-url https://download.pytorch.org/whl/cu126
 numpy==2.5.5
 onnxruntime==1.32.0

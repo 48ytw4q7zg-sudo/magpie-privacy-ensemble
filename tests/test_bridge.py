@@ -1,0 +1,121 @@
+import io
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import bridge
+
+
+class ProtocolHelpersTests(unittest.TestCase):
+    def test_read_exact_handles_short_reads(self):
+        class ShortReader:
+            def __init__(self, data):
+                self.stream = io.BytesIO(data)
+
+            def read(self, size):
+                return self.stream.read(min(size, 2))
+
+        self.assertEqual(bridge.read_exact(ShortReader(b"abcdef"), 6), b"abcdef")
+
+    def test_read_exact_rejects_truncated_frame(self):
+        with self.assertRaises(EOFError):
+            bridge.read_exact(io.BytesIO(b"ab"), 4)
+
+    def test_read_optional_exact_distinguishes_clean_eof(self):
+        self.assertIsNone(bridge.read_optional_exact(io.BytesIO(b""), 4))
+        self.assertEqual(bridge.read_optional_exact(io.BytesIO(b"abcd"), 4), b"abcd")
+
+    def test_read_optional_exact_rejects_partial_header(self):
+        with self.assertRaises(EOFError):
+            bridge.read_optional_exact(io.BytesIO(b"ab"), 4)
+
+    def test_empty_frame_is_supported(self):
+        self.assertEqual(bridge.read_exact(io.BytesIO(b""), 0), b"")
+
+    def test_call_with_timeout_returns_result(self):
+        self.assertEqual(bridge.run_with_timeout(lambda: 42, 0.5, "unit"), 42)
+
+    def test_call_with_timeout_stops_waiting(self):
+        with self.assertRaises(TimeoutError):
+            bridge.run_with_timeout(lambda: __import__("time").sleep(0.5),
+                                    0.02, "unit")
+
+
+class OffsetAndMergeTests(unittest.TestCase):
+    def test_char_to_byte_maps_multibyte_characters(self):
+        self.assertEqual(bridge.char_to_byte("A中🙂"), [0, 1, 4, 8])
+
+    def test_merge_prefers_higher_score_and_removes_overlap(self):
+        result = bridge.merge([[
+            {"start": 0, "end": 8, "score": 0.8, "label": "private_person"},
+            {"start": 2, "end": 5, "score": 0.95, "label": "private_email"},
+            {"start": 8, "end": 10, "score": 0.7, "label": "secret"},
+        ]])
+        self.assertEqual([(x["start"], x["end"]) for x in result], [(2, 5), (8, 10)])
+
+    def test_merge_rejects_invalid_labels_and_scores(self):
+        result = bridge.merge([[
+            {"start": 0, "end": 2, "score": 0.9, "label": "unknown"},
+            {"start": 0, "end": 2, "score": float("nan"), "label": "secret"},
+            {"start": -1, "end": 2, "score": 0.9, "label": "secret"},
+        ]])
+        self.assertEqual(result, [])
+
+
+class ProfileTests(unittest.TestCase):
+    def test_daily_profile_defaults(self):
+        profile, config = bridge.validate_profile({"profile": "daily"})
+        self.assertEqual(profile, "daily")
+        self.assertEqual(config["threshold"], 0.8)
+        self.assertTrue(config["heavy"])
+
+    def test_strict_profile_accepts_explicit_budgets(self):
+        profile, config = bridge.validate_profile({
+            "profile": "strict",
+            "threshold": 0.5,
+            "gliner2Budget": 2.5,
+            "pfBudget": 5,
+            "heavy": True,
+        })
+        self.assertEqual(profile, "strict")
+        self.assertEqual(config["pfBudget"], 5.0)
+
+    def test_unknown_profile_field_is_rejected(self):
+        with self.assertRaises(ValueError):
+            bridge.validate_profile({"profile": "daily", "thresholdd": 0.8})
+
+    def test_invalid_budget_is_rejected(self):
+        with self.assertRaises(ValueError):
+            bridge.validate_profile({"profile": "strict", "pfBudget": float("inf")})
+
+    def test_non_boolean_heavy_is_rejected(self):
+        with self.assertRaises(ValueError):
+            bridge.validate_profile({"profile": "balanced", "heavy": "false"})
+
+
+    def test_all_shipped_profile_templates_are_valid(self):
+        variants = Path(__file__).resolve().parents[1] / "variants"
+        expected = {
+            "daily": "daily",
+            "safe": "daily",
+            "balanced": "balanced",
+            "strict": "strict",
+        }
+        for folder, profile_name in expected.items():
+            with self.subTest(folder=folder):
+                profile, _ = bridge.read_profile(str(variants / folder))
+                self.assertEqual(profile, profile_name)
+
+    def test_read_profile_reads_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            Path(directory, "profile.json").write_text(
+                json.dumps({"profile": "daily"}), encoding="utf-8"
+            )
+            profile, config = bridge.read_profile(directory)
+            self.assertEqual(profile, "daily")
+            self.assertEqual(config["threshold"], 0.8)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -9,9 +9,11 @@ Usage: bridge.py <weights-root>
   <root>/gliner2/{config.json, model.safetensors, tokenizer.json}
   <root>/pf-serve/pf-serve.exe + <root>/privacy-filter-q8.gguf
 """
-import hashlib
+import atexit
 import json
+import math
 import os
+import queue
 import struct
 import subprocess
 import threading
@@ -60,6 +62,63 @@ def log(msg):
         pass
 
 
+
+MAX_HELLO_BYTES = 64 * 1024
+MAX_REQUEST_TEXTS = 256
+MAX_TEXT_BYTES = 1024 * 1024
+MAX_TOTAL_REQUEST_BYTES = 4 * 1024 * 1024
+MAX_SPANS_PER_TEXT = 512
+
+
+def read_exact(stream, size):
+    """Read exactly size bytes or raise EOFError; never accept short frames."""
+    if size < 0:
+        raise ValueError("negative protocol field length")
+    result = bytearray()
+    while len(result) < size:
+        chunk = stream.read(size - len(result))
+        if not chunk:
+            raise EOFError("unexpected end of protocol stream")
+        result.extend(chunk)
+    return bytes(result)
+
+
+def read_optional_exact(stream, size):
+    """Read a frame header; return None only for clean EOF before any byte."""
+    if size < 0:
+        raise ValueError("negative protocol field length")
+    if size == 0:
+        return b""
+    first = stream.read(1)
+    if not first:
+        return None
+    return first + read_exact(stream, size - 1)
+
+
+def run_with_timeout(fn, timeout, detector_name):
+    """Wait for an inference call without blocking the protocol loop forever."""
+    if timeout <= 0:
+        raise TimeoutError("%s budget exhausted" % detector_name)
+    result = queue.Queue(maxsize=1)
+
+    def invoke():
+        try:
+            result.put((True, fn()))
+        except BaseException as exc:
+            result.put((False, exc))
+
+    threading.Thread(target=invoke, name="privacy-%s" % detector_name,
+                     daemon=True).start()
+    try:
+        succeeded, value = result.get(timeout=timeout)
+    except queue.Empty as exc:
+        raise TimeoutError("%s exceeded its %.2fs request budget" %
+                           (detector_name, timeout)) from exc
+    if not succeeded:
+        raise value
+    return value
+
+
 class AstrLink:
     """int8 ONNX guard: 21 BIO labels, 510-token windows, byte offsets."""
 
@@ -106,6 +165,11 @@ class AstrLink:
             mx = row.max()
             prob = float(1.0 / np.exp(row - mx).sum())
             tag = self.LABELS[int(row.argmax())]
+            if not (0 <= off[0] < len(c2b) and 0 <= off[1] < len(c2b)):
+                if cur:
+                    spans.append(cur)
+                    cur = None
+                continue
             a, b = c2b[off[0]], c2b[off[1]]
             if a == b or tag == "O":
                 if cur:
@@ -269,60 +333,128 @@ class Gliner2:
 
 
 class PrivacyFilter:
-    """pf-serve over framed stdio; hello line then u32 frames."""
+    """pf-serve over framed stdio; hello line then little-endian u32 frames."""
+
+    STARTUP_TIMEOUT = 30.0
 
     def __init__(self, exe, weights):
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
         self.p = subprocess.Popen(
             [exe, weights], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, creationflags=flags,
         )
-        line = self.p.stdout.readline()
-        hello = json.loads(line.decode("utf-8", "replace"))
-        if hello.get("error") or not hello.get("device"):
+        self._lock = threading.Lock()
+        line_result = queue.Queue(maxsize=1)
+
+        def read_hello():
+            try:
+                line_result.put((True, self.p.stdout.readline(MAX_HELLO_BYTES + 1)))
+            except BaseException as exc:
+                line_result.put((False, exc))
+
+        threading.Thread(target=read_hello, name="privacy-pf-hello",
+                         daemon=True).start()
+        try:
+            ok, line = line_result.get(timeout=self.STARTUP_TIMEOUT)
+        except queue.Empty as exc:
+            self.stop()
+            raise TimeoutError("pf-serve did not send its hello line within %.0fs"
+                               % self.STARTUP_TIMEOUT) from exc
+        if not ok:
+            self.stop()
+            raise RuntimeError("pf-serve hello could not be read") from line
+        if not line or len(line) > MAX_HELLO_BYTES or not line.endswith(b"\n"):
+            self.stop()
+            raise RuntimeError("pf-serve returned an empty or oversized hello line")
+        try:
+            hello = json.loads(line.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            self.stop()
+            raise RuntimeError("pf-serve returned invalid hello JSON") from exc
+        if not isinstance(hello, dict) or hello.get("error") or not hello.get("device"):
+            self.stop()
             raise RuntimeError("pf-serve hello: %s" % hello)
+        self.hello = hello
         log("pf-serve on %s in %sms" % (hello["device"], hello.get("ms")))
 
     def find(self, text):
         body = text.encode("utf-8")
-        req = struct.pack("<I", 1) + struct.pack("<I", len(body)) + body
-        self.p.stdin.write(req)
-        self.p.stdin.flush()
-        status = self._u32()
-        if status == 1:
-            n = self._u32()
-            raise RuntimeError("pf-serve error: %s" % self.p.stdout.read(n).decode("utf-8", "replace")[:200])
-        n = self._u32()
-        spans = []
-        for _ in range(n):
-            a = self._u32()
-            b = self._u32()
-            sc = struct.unpack("<f", self.p.stdout.read(4))[0]
-            ln = self.p.stdout.read(1)[0]
-            label = self.p.stdout.read(ln).decode("utf-8", "replace")
-            if label in ALLOWED:
-                spans.append({"start": a, "end": b, "score": sc, "label": label})
-        return spans
-
-    def _u32(self):
-        return struct.unpack("<I", self.p.stdout.read(4))[0]
+        if len(body) > MAX_TEXT_BYTES:
+            return []
+        with self._lock:
+            if self.p.poll() is not None:
+                raise RuntimeError("pf-serve is no longer running")
+            self.p.stdin.write(struct.pack("<II", 1, len(body)) + body)
+            self.p.stdin.flush()
+            status = struct.unpack("<I", read_exact(self.p.stdout, 4))[0]
+            if status == 1:
+                n = struct.unpack("<I", read_exact(self.p.stdout, 4))[0]
+                if n > MAX_HELLO_BYTES:
+                    raise RuntimeError("pf-serve error message exceeds protocol limit")
+                message = read_exact(self.p.stdout, n).decode("utf-8", "replace")
+                raise RuntimeError("pf-serve error: %s" % message[:200])
+            if status != 0:
+                raise RuntimeError("pf-serve returned invalid status %d" % status)
+            n = struct.unpack("<I", read_exact(self.p.stdout, 4))[0]
+            if n > min(MAX_SPANS_PER_TEXT, len(body) + 1):
+                raise RuntimeError("pf-serve returned an implausible span count")
+            spans = []
+            for _ in range(n):
+                a, b = struct.unpack("<II", read_exact(self.p.stdout, 8))
+                sc = struct.unpack("<f", read_exact(self.p.stdout, 4))[0]
+                ln = read_exact(self.p.stdout, 1)[0]
+                label = read_exact(self.p.stdout, ln).decode("utf-8", "replace")
+                if (label in ALLOWED and 0 <= a < b <= len(body)
+                        and math.isfinite(sc) and 0.0 <= sc <= 1.0):
+                    spans.append({"start": a, "end": b, "score": sc,
+                                  "label": label})
+            return spans
 
     def stop(self):
+        process = getattr(self, "p", None)
+        if process is None:
+            return
         try:
-            self.p.kill()
+            if process.poll() is None:
+                process.kill()
+            process.wait(timeout=2)
         except Exception:
             pass
-
+        for pipe in (process.stdin, process.stdout):
+            try:
+                if pipe:
+                    pipe.close()
+            except Exception:
+                pass
 
 def merge(per_detector):
-    """Union spans, drop overlaps: higher score wins, longer on a tie."""
-    flat = [s for spans in per_detector for s in spans]
-    flat.sort(key=lambda s: (-s["score"], s["start"], -(s["end"] - s["start"])))
+    """Merge valid spans; higher confidence wins, then the longer span."""
+    flat = []
+    for spans in per_detector:
+        for span in spans:
+            if not isinstance(span, dict):
+                continue
+            try:
+                start = int(span["start"])
+                end = int(span["end"])
+                score = float(span["score"])
+                label = str(span["label"])
+            except (KeyError, TypeError, ValueError, OverflowError):
+                continue
+            if (label not in ALLOWED or start < 0 or end <= start
+                    or not math.isfinite(score) or not 0.0 <= score <= 1.0):
+                continue
+            flat.append({"start": start, "end": end, "score": score,
+                         "label": label})
+    flat.sort(key=lambda span: (-span["score"], span["start"],
+                                -(span["end"] - span["start"])))
     kept = []
-    for s in flat:
-        if any(s["start"] < k["end"] and k["start"] < s["end"] for k in kept):
+    for span in flat:
+        if any(span["start"] < other["end"] and other["start"] < span["end"]
+               for other in kept):
             continue
-        kept.append(s)
-    kept.sort(key=lambda s: s["start"])
+        kept.append(span)
+    kept.sort(key=lambda span: span["start"])
     return kept
 
 
@@ -332,45 +464,97 @@ PROFILES = {
     "strict": ("astrlink", "gliner2", "privacy-filter"),
 }
 
-
-# per-request ceilings for the slow detectors, in seconds; Magpie gives a model
-# about 15s per request, so the sum stays well under that and the agent's
-# latency stays predictable on big requests
+# Per-request ceilings for the slow detectors, in seconds.
 CAPS = {"gliner2": 2.0, "privacy-filter": 4.0}
+PROFILE_FIELDS = {"profile", "threshold", "gliner2Budget", "pfBudget", "heavy"}
+
+
+def validate_profile(data):
+    """Validate profile.json and return its normalized profile and values."""
+    if not isinstance(data, dict):
+        raise ValueError("profile.json must contain a JSON object")
+    unknown = set(data) - PROFILE_FIELDS
+    if unknown:
+        raise ValueError("unknown profile field(s): %s" %
+                         ", ".join(sorted(unknown)))
+    profile = str(data.get("profile", "daily")).lower()
+    if profile not in PROFILES:
+        raise ValueError("profile must be one of: %s" %
+                         ", ".join(sorted(PROFILES)))
+    normalized = {"profile": profile}
+
+    try:
+        threshold = float(data.get("threshold", AstrLink.THRESHOLD))
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("threshold must be a number between 0 and 1") from exc
+    if not math.isfinite(threshold) or not 0.0 <= threshold <= 1.0:
+        raise ValueError("threshold must be a finite number between 0 and 1")
+    normalized["threshold"] = threshold
+
+    for key, default in (("gliner2Budget", CAPS["gliner2"]),
+                         ("pfBudget", CAPS["privacy-filter"])):
+        try:
+            budget = float(data.get(key, default))
+        except (TypeError, ValueError, OverflowError) as exc:
+            raise ValueError("%s must be a number between 0 and 30" % key) from exc
+        if not math.isfinite(budget) or not 0.0 <= budget <= 30.0:
+            raise ValueError("%s must be a finite number between 0 and 30" % key)
+        normalized[key] = budget
+
+    heavy = data.get("heavy", True)
+    if not isinstance(heavy, bool):
+        raise ValueError("heavy must be true or false")
+    normalized["heavy"] = heavy
+    return profile, normalized
 
 
 def read_profile(root):
+    path = os.path.join(root, "profile.json")
+    if not os.path.isfile(path):
+        log("profile.json missing; using the lightweight daily profile")
+        return validate_profile({"profile": "daily"})
     try:
-        data = json.loads(open(os.path.join(root, "profile.json"), encoding="utf-8").read())
-        name = str(data.get("profile", "balanced")).lower()
-    except Exception:
-        data, name = {}, "balanced"
-    return (name if name in PROFILES else "balanced"), data
+        with open(path, encoding="utf-8") as profile_file:
+            data = json.load(profile_file)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError("cannot read profile.json: %s" % exc) from exc
+    return validate_profile(data)
 
 
 def main():
-    root = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "weights")
-    profile, cfg = read_profile(root)
-    caps = dict(CAPS)
-    for key, name in (("gliner2Budget", "gliner2"), ("pfBudget", "privacy-filter")):
-        try:
-            caps[name] = max(0.0, float(cfg.get(key, caps[name])))
-        except Exception:
-            pass
+    root = (sys.argv[1] if len(sys.argv) > 1 else
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), "weights"))
+    try:
+        profile, cfg = read_profile(root)
+    except ValueError as exc:
+        log("invalid model profile: %s" % exc)
+        return 2
+
+    caps = {
+        "gliner2": cfg["gliner2Budget"],
+        "privacy-filter": cfg["pfBudget"],
+    }
     wanted = PROFILES[profile]
     detectors = []
     lock = threading.Lock()
     finished = [0]
+    shutdown = threading.Event()
+    first_done = threading.Event()
 
     def add(name, fn):
         try:
-            t0 = time.perf_counter()
-            det = fn()
+            started = time.perf_counter()
+            detector = fn()
             with lock:
-                detectors.append((name, det))
-            log("%s loaded in %.1fs" % (name, time.perf_counter() - t0))
-        except Exception as e:
-            log("%s unavailable: %s" % (name, e))
+                keep = not shutdown.is_set()
+                if keep:
+                    detectors.append((name, detector))
+            if keep:
+                log("%s loaded in %.1fs" % (name, time.perf_counter() - started))
+            elif hasattr(detector, "stop"):
+                detector.stop()
+        except Exception as exc:
+            log("%s unavailable: %s" % (name, exc))
         finally:
             with lock:
                 finished[0] += 1
@@ -382,59 +566,60 @@ def main():
         exe = os.path.join(root, "pf-serve", "pf-serve.exe")
     gguf = os.path.join(root, "privacy-filter-q8.gguf")
 
-    heavy = bool(cfg.get("heavy", True))
     slow_jobs = []
     if "astrlink" in wanted and os.path.isdir(ast):
-        threshold = float(cfg.get("threshold", AstrLink.THRESHOLD))
-        add("astrlink", lambda: AstrLink(ast, threshold))
-    if heavy and "gliner2" in wanted and os.path.exists(os.path.join(gl, "model.safetensors")):
+        add("astrlink", lambda: AstrLink(ast, cfg["threshold"]))
+    if cfg["heavy"] and "gliner2" in wanted and os.path.isfile(os.path.join(gl, "model.safetensors")):
         def make_gliner2():
-            det = Gliner2(gl)
-            # The first CUDA call builds kernels and can take ~10 s; do it here
-            # so a live request never pays that cost.
-            det.find("Contact Alice Johnson in Berlin about invoice 42.")
-            return det
+            detector = Gliner2(gl)
+            detector.find("Contact Alice Johnson in Berlin about invoice 42.")
+            return detector
         slow_jobs.append(("gliner2", make_gliner2))
-    if heavy and "privacy-filter" in wanted and os.path.exists(exe) and os.path.exists(gguf):
+    if cfg["heavy"] and "privacy-filter" in wanted and os.path.isfile(exe) and os.path.isfile(gguf):
         def make_pf():
-            det = PrivacyFilter(exe, gguf)
-            det.find("Contact Alice Johnson in Berlin about invoice 42.")
-            return det
+            detector = PrivacyFilter(exe, gguf)
+            detector.find("Contact Alice Johnson in Berlin about invoice 42.")
+            return detector
         slow_jobs.append(("privacy-filter", make_pf))
+
     targets = finished[0] + len(slow_jobs)
 
-    first_done = threading.Event()
-
-    def slow(name, fn):
-        # Loading torch/pf-serve costs ~10 s of CPU and would starve the first
-        # request, so the heavy detectors only start once it has been answered.
+    def load_slow(name, fn):
         first_done.wait()
-        add(name, fn)
+        if not shutdown.is_set():
+            add(name, fn)
 
     for name, fn in slow_jobs:
-        threading.Thread(target=slow, args=(name, fn), daemon=True).start()
-    names = [n for n, _ in detectors]
-    sys.stdout.write(json.dumps({"device": "cpu", "gpu": False,
-                                 "ms": 0, "models": names,
-                                 "profile": profile}) + "\n")
-    sys.stdout.flush()
+        threading.Thread(target=load_slow, args=(name, fn),
+                         name="load-%s" % name, daemon=True).start()
+
+    def cleanup():
+        shutdown.set()
+        first_done.set()
+        with lock:
+            active = list(detectors)
+        for _, detector in active:
+            if hasattr(detector, "stop"):
+                detector.stop()
+
+    atexit.register(cleanup)
+
+    with lock:
+        names = [name for name, _ in detectors]
     if not detectors:
-        log("no detector loaded")
+        log("AstrLink is unavailable; no bootstrap detector could be loaded")
         return 1
+    sys.stdout.write(json.dumps({
+        "device": "cpu",
+        "gpu": False,
+        "ms": 0,
+        "models": names,
+        "profile": profile,
+    }, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
 
     inp, out = sys.stdin.buffer, sys.stdout.buffer
-
-    def read_exact(n):
-        got = b""
-        while len(got) < n:
-            chunk = inp.read(n - len(got))
-            if not chunk:
-                return None
-            got += chunk
-        return got
-
-    # AstrLink is already loaded; the heavy detectors join in the background.
-    # Waiting longer than this would push the first request past Magpie's budget.
+    disabled = set()
     warm_until = time.perf_counter() + 2.0
 
     while True:
@@ -444,79 +629,132 @@ def main():
             if have >= targets or time.perf_counter() >= warm_until:
                 break
             time.sleep(0.05)
-        head = read_exact(4)
+
+        try:
+            head = read_optional_exact(inp, 4)
+        except EOFError:
+            log("truncated request header")
+            return 1
         if head is None:
             return 0
         count = struct.unpack("<I", head)[0]
-        if count > 10000:
-            log("refusing a request of %d texts" % count)
+        if count > MAX_REQUEST_TEXTS:
+            log("refusing request with %d texts (limit %d)" %
+                (count, MAX_REQUEST_TEXTS))
             return 1
+
         texts = []
+        total_bytes = 0
+        invalid_utf8 = False
         for _ in range(count):
-            raw = read_exact(4)
-            if raw is None:
+            try:
+                raw_length = read_exact(inp, 4)
+                length = struct.unpack("<I", raw_length)[0]
+                if length > MAX_TEXT_BYTES or total_bytes + length > MAX_TOTAL_REQUEST_BYTES:
+                    log("refusing request that exceeds the text-size limit")
+                    return 1
+                body = read_exact(inp, length)
+            except (EOFError, ValueError):
                 return 0
-            n = struct.unpack("<I", raw)[0]
-            body = read_exact(n)
-            if body is None:
-                return 0
-            texts.append(body.decode("utf-8", "surrogateescape"))
+            total_bytes += length
+            try:
+                texts.append(body.decode("utf-8"))
+            except UnicodeDecodeError:
+                invalid_utf8 = True
+                texts.append("")
+        if invalid_utf8:
+            message = b"request text is not valid UTF-8"
+            out.write(struct.pack("<II", 1, len(message)) + message)
+            out.flush()
+            continue
+
+        if count == 0:
+            out.write(struct.pack("<I", 0))
+            out.flush()
+            first_done.set()
+            continue
+
         try:
-            ready = list(detectors)
-            # Many small texts would otherwise stack up to a full budget each
-            # round: shrink the slow detectors' share as the batch grows.
-            scale = min(1.0, max(0.15, 10.0 / len(texts)))
-            effective = {n: c * scale for n, c in caps.items()}
-            spent = {n: 0.0 for n, _ in ready}
-            skipped = {n: 0 for n in spent if n in caps}
+            with lock:
+                ready = list(detectors)
+
             pre = {}
-            for name, det in ready:
-                if hasattr(det, "find_many"):
-                    t0 = time.perf_counter()
-                    try:
-                        pre[name] = det.find_many(texts)
-                    finally:
-                        spent[name] = spent.get(name, 0.0) + time.perf_counter() - t0
-            buf = bytearray(struct.pack("<I", 0))
-            for idx, text in enumerate(texts):
+            for name, detector in ready:
+                if name == "astrlink" and hasattr(detector, "find_many"):
+                    result = detector.find_many(texts)
+                    if len(result) != len(texts):
+                        raise RuntimeError("AstrLink returned an invalid batch size")
+                    pre[name] = result
+
+            scale = min(1.0, max(0.15, 10.0 / max(1, len(texts))))
+            effective = {name: budget * scale for name, budget in caps.items()}
+            spent = {name: 0.0 for name in caps}
+            skipped = {name: 0 for name in caps}
+            response = bytearray(struct.pack("<I", 0))
+
+            for index, text in enumerate(texts):
                 size = len(text.encode("utf-8"))
                 per_detector = []
-                for name, det in ready:
+                for name, detector in ready:
+                    if name in disabled:
+                        continue
                     if name in pre:
-                        per_detector.append(pre[name][idx])
+                        per_detector.append(pre[name][index])
                         continue
-                    if name in ("gliner2", "privacy-filter") and (size > 20000 or len(texts) > 40):
-                        continue
-                    cap = effective.get(name)
-                    if cap is not None and spent.get(name, 0.0) >= cap:
+                    if name in ("gliner2", "privacy-filter") and (
+                            size > 20000 or len(texts) > 40):
                         skipped[name] += 1
                         continue
-                    t0 = time.perf_counter()
+                    if name not in effective:
+                        per_detector.append(detector.find(text))
+                        continue
+
+                    remaining = effective[name] - spent[name]
+                    if remaining <= 0:
+                        skipped[name] += 1
+                        continue
+                    started = time.perf_counter()
                     try:
-                        per_detector.append(det.find(text))
+                        found = run_with_timeout(
+                            lambda detector=detector, text=text: detector.find(text),
+                            remaining, name,
+                        )
+                        per_detector.append(found)
+                    except TimeoutError as exc:
+                        disabled.add(name)
+                        log("%s disabled after timeout: %s" % (name, exc))
+                        if hasattr(detector, "stop"):
+                            detector.stop()
+                    except Exception as exc:
+                        disabled.add(name)
+                        log("%s disabled after inference error: %s" % (name, exc))
+                        if hasattr(detector, "stop"):
+                            detector.stop()
                     finally:
-                        if name in spent:
-                            spent[name] += time.perf_counter() - t0
-                spans = [s for s in merge(per_detector)
-                         if 0 <= s["start"] < s["end"] <= size]
-                buf += struct.pack("<I", len(spans))
-                for s in spans:
-                    a, b = s["start"], s["end"]
-                    buf += struct.pack("<II", a, b)
-                    buf += struct.pack("<f", float(s["score"]))
-                    lab = s["label"].encode("utf-8")
-                    buf += struct.pack("<B", len(lab)) + lab
-            for name, n in skipped.items():
-                if n:
-                    log("request: %s took %.1fs of %.1fs, %d of %d texts left to the others"
-                        % (name, spent[name], effective[name], n, len(texts)))
-                skipped[name] = 0
-        except Exception as e:
-            log("request failed: %s" % e)
-            msg = b"detection failed"
-            buf = struct.pack("<I", 1) + struct.pack("<I", len(msg)) + msg
-        out.write(bytes(buf))
-        out.flush()
+                        spent[name] += time.perf_counter() - started
+
+                spans = merge(per_detector)
+                spans = [span for span in spans
+                         if span["end"] <= size][:MAX_SPANS_PER_TEXT]
+                response += struct.pack("<I", len(spans))
+                for span in spans:
+                    start, end = span["start"], span["end"]
+                    label = span["label"].encode("utf-8")
+                    response += struct.pack("<II", start, end)
+                    response += struct.pack("<f", float(span["score"]))
+                    response += struct.pack("<B", len(label)) + label
+
+            for name, skipped_count in skipped.items():
+                if skipped_count:
+                    log("request: %s used %.2fs of %.2fs; skipped %d/%d texts" %
+                        (name, spent[name], effective[name], skipped_count, len(texts)))
+            out.write(response)
+            out.flush()
+        except Exception as exc:
+            log("request failed: %s" % exc)
+            message = b"detection failed"
+            out.write(struct.pack("<II", 1, len(message)) + message)
+            out.flush()
         first_done.set()
 
 if __name__ == "__main__":

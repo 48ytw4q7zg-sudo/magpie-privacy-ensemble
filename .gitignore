@@ -1,10 +1,24 @@
-# Python virtual environment and downloaded model weights
+# Python virtual environments and downloaded model weights
 .venv/
 models/
 weights/
 __pycache__/
-*.pyc
+*.py[cod]
+*$py.class
 
-# Logs / local tooling
+# Test, type-check and editor caches
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+.tox/
+.nox/
+.idea/
+.vscode/
+
+# Logs and local temporary files
 *.log
 .tmp/
+.DS_Store
+Thumbs.db
