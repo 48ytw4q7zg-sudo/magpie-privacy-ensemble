@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.12 - 2026-12-29
+
+### Fixed
+- Synchronize the service, UI and page fallback revision to package version 0.3.12; remove stale 0.3.10 fallback metadata.
+
+### Preserved
+- Keep the bounded inference-worker and streaming request-body hardening introduced in 0.3.11 unchanged.
+
 ## 0.3.11 - 2026-12-29
 
 ### Fixed

@@ -308,7 +308,7 @@ function startInstall({ installRoot, profile, accelerator, returnTo }) {
       activeState.progress = 100;
       activeState.message = "All dependencies and all three model backends are ready.";
       activeState.modelPath = result.modelPath;
-      activeState.revision = result.revision || "0.3.10";
+      activeState.revision = result.revision || "0.3.12";
       activeState.profile = result.profile || activeState.profile;
       activeState.accelerator = result.accelerator || activeState.accelerator;
       pushLog("PROGRESS:100:Setup complete");
@@ -395,7 +395,7 @@ async function handle(request, port, installRoot) {
         message: "A complete installation already exists.",
         logs: [],
         modelPath: previous.modelPath,
-        revision: previous.revision || "0.3.10",
+        revision: previous.revision || "0.3.12",
         error: "",
         returnTo
       };
