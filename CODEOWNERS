@@ -1,0 +1,9 @@
+# Default reviewer
+* @48ytw4q7zg-sudo
+
+# Sensitive detector rules, redaction pipeline and installer
+/bridge.py @48ytw4q7zg-sudo
+/service/ @48ytw4q7zg-sudo
+/scripts/ @48ytw4q7zg-sudo
+/variants/ @48ytw4q7zg-sudo
+/tests/ @48ytw4q7zg-sudo
