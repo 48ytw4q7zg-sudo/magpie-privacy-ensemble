@@ -249,12 +249,14 @@ try {
     Expand-Archive -LiteralPath $PfArchive -DestinationPath $PfExtract -Force
     $PfRoot = Join-Path $ModelRoot "pf-serve"
     Ensure-Directory $PfRoot
-    $Executables = Get-ChildItem -LiteralPath $PfExtract -Filter "pf-serve*.exe" -File -Recurse
-    if (-not ($Executables | Where-Object { $_.Name -eq "pf-serve.exe" })) {
+    $RuntimeFiles = Get-ChildItem -LiteralPath $PfExtract -File -Recurse
+    if (-not ($RuntimeFiles | Where-Object { $_.Name -eq "pf-serve.exe" })) {
         throw "The verified Magpie pf-v5 archive did not contain pf-serve.exe."
     }
-    foreach ($exe in $Executables) {
-        Copy-Item -LiteralPath $exe.FullName -Destination (Join-Path $PfRoot $exe.Name) -Force
+    # Magpie's own installer extracts every file from this archive beside pf-serve.exe.
+    # Keep companion DLLs and runtime files, flattening paths to the same layout.
+    foreach ($runtimeFile in $RuntimeFiles) {
+        Copy-Item -LiteralPath $runtimeFile.FullName -Destination (Join-Path $PfRoot $runtimeFile.Name) -Force
     }
 
     # 8. Write the selected profile and run the repository's static doctor.
