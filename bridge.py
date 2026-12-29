@@ -332,9 +332,16 @@ class Gliner2:
                     s = str(v)
                     if not s:
                         continue
-                    a = text.find(s)
-                    if a >= 0:
+                    # String-only GLiNER responses do not provide offsets.
+                    # Mark every occurrence, not only the first one: duplicate PII
+                    # in the same prompt must not leave later copies unredacted.
+                    offset = 0
+                    while True:
+                        a = text.find(s, offset)
+                        if a < 0:
+                            break
                         self._add(spans, c2b[a], c2b[a + len(s)], 0.9, kind)
+                        offset = a + 1
         raw = text.encode("utf-8")
         kept = []
         for sp in spans:
