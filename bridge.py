@@ -477,26 +477,29 @@ def validate_profile(data):
     if unknown:
         raise ValueError("unknown profile field(s): %s" %
                          ", ".join(sorted(unknown)))
-    profile = str(data.get("profile", "daily")).lower()
+    raw_profile = data.get("profile", "daily")
+    if not isinstance(raw_profile, str):
+        raise ValueError("profile must be a string")
+    profile = raw_profile.lower()
     if profile not in PROFILES:
         raise ValueError("profile must be one of: %s" %
                          ", ".join(sorted(PROFILES)))
     normalized = {"profile": profile}
 
-    try:
-        threshold = float(data.get("threshold", AstrLink.THRESHOLD))
-    except (TypeError, ValueError, OverflowError) as exc:
-        raise ValueError("threshold must be a number between 0 and 1") from exc
+    raw_threshold = data.get("threshold", AstrLink.THRESHOLD)
+    if isinstance(raw_threshold, bool) or not isinstance(raw_threshold, (int, float)):
+        raise ValueError("threshold must be a number between 0 and 1")
+    threshold = float(raw_threshold)
     if not math.isfinite(threshold) or not 0.0 <= threshold <= 1.0:
         raise ValueError("threshold must be a finite number between 0 and 1")
     normalized["threshold"] = threshold
 
     for key, default in (("gliner2Budget", CAPS["gliner2"]),
                          ("pfBudget", CAPS["privacy-filter"])):
-        try:
-            budget = float(data.get(key, default))
-        except (TypeError, ValueError, OverflowError) as exc:
-            raise ValueError("%s must be a number between 0 and 30" % key) from exc
+        raw_budget = data.get(key, default)
+        if isinstance(raw_budget, bool) or not isinstance(raw_budget, (int, float)):
+            raise ValueError("%s must be a number between 0 and 30" % key)
+        budget = float(raw_budget)
         if not math.isfinite(budget) or not 0.0 <= budget <= 30.0:
             raise ValueError("%s must be a finite number between 0 and 30" % key)
         normalized[key] = budget

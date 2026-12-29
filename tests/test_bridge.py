@@ -93,6 +93,12 @@ class ProfileTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             bridge.validate_profile({"profile": "balanced", "heavy": "false"})
 
+    def test_boolean_is_not_accepted_as_a_numeric_threshold_or_budget(self):
+        with self.assertRaises(ValueError):
+            bridge.validate_profile({"profile": "daily", "threshold": True})
+        with self.assertRaises(ValueError):
+            bridge.validate_profile({"profile": "strict", "pfBudget": False})
+
 
     def test_all_shipped_profile_templates_are_valid(self):
         variants = Path(__file__).resolve().parents[1] / "variants"
