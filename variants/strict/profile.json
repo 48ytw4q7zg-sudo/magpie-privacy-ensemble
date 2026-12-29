@@ -1,0 +1,7 @@
+{
+ "profile": "strict",
+ "threshold": 0.5,
+ "gliner2Budget": 2.5,
+ "pfBudget": 5.0,
+ "heavy": true
+}

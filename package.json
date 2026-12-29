@@ -1,0 +1,40 @@
+{
+  "name": "magpie-privacy-ensemble",
+  "version": "0.1.0",
+  "description": "Magpie local privacy model plugin: AstrLink Guard (zh/en) + GLiNER2-PII + OpenAI Privacy Filter ensembled behind one pf-serve bridge.",
+  "type": "module",
+  "keywords": [
+    "magpie",
+    "magpie-plugin",
+    "privacy",
+    "pii",
+    "redaction",
+    "anonymization",
+    "astrlink",
+    "gliner2",
+    "privacy-filter",
+    "local-model"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/48ytw4q7zg-sudo/magpie-privacy-ensemble.git"
+  },
+  "files": [
+    "bridge.py",
+    "scripts/run.cmd",
+    "requirements.txt",
+    "variants",
+    "README.md"
+  ],
+  "magpie": {
+    "name": "隐私集成脱敏 · AstrLink+GLiNER2+PrivacyFilter",
+    "summary": {
+      "zh": "本地隐私模型插件：把 AstrLink Guard（中英文）、GLiNER2-PII 和 OpenAI Privacy Filter 三路检测合并成一个 Magpie 脱敏模型，含精简与安全两档，文本全程在本机推理。",
+      "en": "A local privacy model plugin for Magpie: ensembles AstrLink Guard (zh/en), GLiNER2-PII and OpenAI Privacy Filter behind one bridge. Everyday and strict profiles, all inference on-device."
+    },
+    "privacyModels": {
+      "command": "scripts/run.cmd",
+      "args": []
+    }
+  }
+}

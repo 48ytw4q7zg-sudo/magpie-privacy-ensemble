@@ -1,0 +1,10 @@
+# Python virtual environment and downloaded model weights
+.venv/
+models/
+weights/
+__pycache__/
+*.pyc
+
+# Logs / local tooling
+*.log
+.tmp/
