@@ -8,10 +8,17 @@
     const params = new URLSearchParams(location.search);
     if (params.get("setup") !== "complete") return false;
     const modelPath = params.get("modelPath") || "";
-    const profile = params.get("profile") || "strict";
-    const revision = params.get("revision") || "0.3.0";
+    const rawProfile = params.get("profile") || "strict";
+    const profile = ["daily", "balanced", "strict"].includes(rawProfile) ? rawProfile : "strict";
+    const rawRevision = params.get("revision") || "0.3.8";
+    const revision = /^\d+\.\d+\.\d+$/.test(rawRevision) ? rawRevision : "0.3.8";
+    const absoluteWindowsPath = /^[A-Za-z]:[\\/]/.test(modelPath) || /^\\\\[^\\]+\\[^\\]+/.test(modelPath);
 
-    if (!modelPath || !window.magpie?.options?.get || !window.magpie?.options?.set) {
+    if (!absoluteWindowsPath) {
+      say("安装结果中的模型路径不是有效的 Windows 绝对路径。请在安装页重试。");
+      return true;
+    }
+    if (!window.magpie?.options?.get || !window.magpie?.options?.set) {
       say("模型已下载，但当前 Magpie 版本不能自动登记模型。请升级 Magpie 后重新打开插件页面。");
       return true;
     }
@@ -40,13 +47,30 @@
       }
 
       history.replaceState(null, "", location.pathname);
-      main.innerHTML =
-        "<strong>自动安装和模型登记已完成</strong>" +
-        "<p>Python 运行环境、全部依赖、AstrLink、GLiNER2、Privacy Filter 和 pf-serve 已准备就绪。</p>" +
-        "<p>模型目录已自动写入 Magpie 插件选项。</p>" +
-        "<p>现在到「设置 → 隐私与安全」，选择 <b>Privacy Ensemble · " + profile +
-        "</b> 即可启用本地检测。</p>" +
-        "<p>模型权重保存在本机，不会上传至本项目。</p>";
+      main.replaceChildren();
+
+      const title = document.createElement("strong");
+      title.textContent = "自动安装和模型登记已完成";
+      main.appendChild(title);
+
+      const environment = document.createElement("p");
+      environment.textContent = "Python 运行环境、全部依赖、AstrLink、GLiNER2、Privacy Filter 和 pf-serve 已准备就绪。";
+      main.appendChild(environment);
+
+      const registration = document.createElement("p");
+      registration.textContent = "模型目录已自动写入 Magpie 插件选项。";
+      main.appendChild(registration);
+
+      const selection = document.createElement("p");
+      selection.append("现在到「设置 → 隐私与安全」，选择 ");
+      const selectedModel = document.createElement("b");
+      selectedModel.textContent = "Privacy Ensemble · " + profile;
+      selection.append(selectedModel, " 即可启用本地检测。");
+      main.appendChild(selection);
+
+      const privacy = document.createElement("p");
+      privacy.textContent = "模型权重保存在本机，不会上传至本项目。";
+      main.appendChild(privacy);
     } catch (error) {
       say("模型已安装，但自动写入 Magpie 插件选项失败。");
       const details = document.createElement("p");

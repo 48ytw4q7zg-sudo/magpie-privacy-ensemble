@@ -21,3 +21,18 @@ test("model weights and managed Python runtime are not bundled in the package", 
   assert.ok(!pkg.files.includes(".venv"));
   assert.ok(!pkg.files.includes("python"));
 });
+
+
+test("package version follows the project submission-count policy", () => {
+  const policy = fs.readFileSync(new URL("../PROJECT_VERSIONING.md", import.meta.url), "utf8");
+  const changelog = fs.readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8");
+  assert.ok(policy.includes(pkg.version));
+  assert.ok(changelog.startsWith("# Changelog\\n\\n## " + pkg.version + " - 2026-12-29"));
+});
+
+test("the setup page only references packaged assets and does not inject HTML strings", () => {
+  const html = fs.readFileSync(new URL("../page/index.html", import.meta.url), "utf8");
+  const script = fs.readFileSync(new URL("../page/boot.js", import.meta.url), "utf8");
+  assert.doesNotMatch(html, /service-placeholder\\.css/);
+  assert.doesNotMatch(script, /\\.innerHTML\\s*=/);
+});

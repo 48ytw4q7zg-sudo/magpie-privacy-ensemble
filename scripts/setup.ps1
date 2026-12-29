@@ -11,6 +11,12 @@ $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 
 $PluginRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$PackageManifestPath = Join-Path $PluginRoot "package.json"
+$PackageManifest = Get-Content -LiteralPath $PackageManifestPath -Raw -Encoding UTF8 | ConvertFrom-Json
+$PluginRevision = [string]$PackageManifest.version
+if ($PluginRevision -notmatch '^\d+\.\d+\.\d+$') {
+    throw "package.json must contain a three-part numeric version."
+}
 if ([string]::IsNullOrWhiteSpace($InstallRoot)) {
     $Base = if ($env:LOCALAPPDATA) { $env:LOCALAPPDATA } else { Join-Path $HOME "AppData\Local" }
     $InstallRoot = Join-Path $Base "Magpie\PrivacyEnsemble"
@@ -44,7 +50,6 @@ $GlinerRevision = "bb79244"
 $PrivacyRevision = "935d86882f4b5dc6e0eef05aae48ae5ba0a82a7a"
 $PrivacyModelSize = 1637572192
 $PrivacyModelSha = "80efc1803eda7c095a79741d2008c07e2e0a57b01bac8825fbeb448fd097998c"
-$PluginRevision = "0.3.0"
 
 function Write-ProgressLine([int]$Percent, [string]$Message) {
     Write-Output ("PROGRESS:{0}:{1}" -f $Percent, $Message)
@@ -123,12 +128,27 @@ function Invoke-Native([string]$Executable, [string[]]$Arguments) {
     }
 }
 
+function Write-JsonAtomically([string]$Path, [object]$Value, [int]$Depth = 8) {
+    $TemporaryPath = "$Path.tmp"
+    $Json = ConvertTo-Json -InputObject $Value -Depth $Depth
+    $Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+    [System.IO.File]::WriteAllText($TemporaryPath, $Json, $Utf8NoBom)
+    Move-Item -LiteralPath $TemporaryPath -Destination $Path -Force
+}
+
 try {
     if (-not [Environment]::Is64BitOperatingSystem) {
         throw "This automatic installer requires Windows x64."
     }
     if ([Environment]::OSVersion.Version.Major -lt 10) {
         throw "This automatic installer requires Windows 10 or newer."
+    }
+
+    $InstallVolume = [System.IO.Path]::GetPathRoot($InstallRoot)
+    $InstallDrive = [System.IO.DriveInfo]::new($InstallVolume)
+    if ($InstallDrive.AvailableFreeSpace -lt 8GB) {
+        $FreeGB = [Math]::Round($InstallDrive.AvailableFreeSpace / 1GB, 1)
+        throw "At least 8 GB of free disk space is required. The install drive has only $FreeGB GB available."
     }
 
     Ensure-Directory $ToolsRoot
@@ -185,7 +205,22 @@ try {
     } else {
         Join-Path $PluginRoot "requirements.txt"
     }
-    Invoke-Native $UvPath @("pip", "install", "--python", $VenvPython, "-r", $Requirements)
+    try {
+        Invoke-Native $UvPath @("pip", "install", "--python", $VenvPython, "-r", $Requirements)
+    } catch {
+        if ($Accelerator -ne "auto" -or $ChosenAccelerator -ne "cuda126") {
+            throw
+        }
+        Write-ProgressLine 19 "CUDA dependency installation failed; rebuilding a clean CPU environment"
+        if (Test-Path -LiteralPath $VenvRoot) {
+            Remove-Item -LiteralPath $VenvRoot -Recurse -Force
+        }
+        Invoke-Native $UvPath @("venv", "--python", "3.13", $VenvRoot)
+        $ChosenAccelerator = "cpu"
+        $Requirements = Join-Path $PluginRoot "requirements-cpu.txt"
+        Write-ProgressLine 20 "Installing CPU dependencies and PyTorch"
+        Invoke-Native $UvPath @("pip", "install", "--python", $VenvPython, "-r", $Requirements)
+    }
 
     $Hf = Join-Path $VenvRoot "Scripts\hf.exe"
     if (-not (Test-Path -LiteralPath $Hf -PathType Leaf)) {
@@ -295,9 +330,7 @@ try {
         }
     }
     $ManifestPath = Join-Path $InstallRoot "installer-manifest.json"
-    $ManifestTemp = "$ManifestPath.tmp"
-    $Manifest | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $ManifestTemp -Encoding utf8
-    Move-Item -LiteralPath $ManifestTemp -Destination $ManifestPath -Force
+    Write-JsonAtomically $ManifestPath $Manifest 8
 
     $Result = [ordered]@{
         revision = $PluginRevision
@@ -306,9 +339,7 @@ try {
         accelerator = $ChosenAccelerator
     }
     $ResultPath = Join-Path $InstallRoot "install-result.json"
-    $ResultTemp = "$ResultPath.tmp"
-    $Result | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $ResultTemp -Encoding utf8
-    Move-Item -LiteralPath $ResultTemp -Destination $ResultPath -Force
+    Write-JsonAtomically $ResultPath $Result 4
 
     Write-ProgressLine 100 "All dependencies and all three model backends are installed"
     Write-Output "INSTALL_RESULT:$ResultPath"

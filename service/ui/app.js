@@ -36,7 +36,7 @@
     destination.searchParams.set("setup", "complete");
     destination.searchParams.set("modelPath", state.modelPath);
     destination.searchParams.set("profile", state.profile || "strict");
-    destination.searchParams.set("revision", state.revision || "0.3.0");
+    destination.searchParams.set("revision", state.revision || "0.3.8");
     location.replace(destination.href);
   }
 

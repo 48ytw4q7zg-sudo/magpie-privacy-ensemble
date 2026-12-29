@@ -1,5 +1,7 @@
 # Magpie Privacy Ensemble
 
+> 项目版本：`0.3.8`（本仓库 main 第 8 次提交）。
+
 **给 Magpie 的一键式本地隐私模型集成插件。** 从 Magpie 插件市场安装后，打开插件侧边栏中的「隐私集成脱敏」，插件会自动建立隔离的 Python 运行环境、安装全部依赖、下载三路模型和运行时，并把模型路径写入 Magpie 插件选项。用户不需要自己安装 Python、复制模型文件、编辑 JSON 或手动填写权重路径。
 
 ## 安装后会自动做什么
@@ -21,19 +23,21 @@ Magpie 插件管理器会跳过 npm 生命周期安装脚本，因此插件不�
 
 ## 在 Magpie 插件市场中找到它
 
-在 Magpie → 插件 → 市场中搜索：
+本仓库 GitHub Topic 已包含 `magpie-plugin`。Magpie 会将这类公开仓库列入「插件 → 发现 → 非官方（Unofficial）」目录；这是社区发现入口，**不表示 Magpie 官方已审核或背书该插件**。
+
+在 Magpie 的发现页面搜索：
 
 - Privacy Ensemble
 - 隐私集成脱敏
 - magpie-privacy-ensemble
 
-Magpie 还会发现打上 GitHub topic magpie-plugin 的外部插件仓库。若本仓库尚未出现在市场搜索结果中，需要仓库所有者在 GitHub 仓库 About → Topics 中添加 magpie-plugin；插件的 package keywords 不能替代 GitHub topic。也可以直接用 Magpie 的 GitHub 插件安装入口，或在终端执行：
+也可以通过 Magpie 的 GitHub 插件安装入口输入仓库地址，或在终端执行：
 
 ~~~powershell
 magpie plugin add github:48ytw4q7zg-sudo/magpie-privacy-ensemble
 ~~~
 
-安装完成后，打开 Magpie 侧边栏的「隐私集成脱敏」页。向导会自动启动下载，直到状态变为「安装完成」。无需从本仓库另行下载 ZIP，也不要手工运行 setup.ps1。
+插件包下载并安装后，打开 Magpie 侧边栏的「隐私集成脱敏」页面，即会自动启动本机安装向导。安装器会自动建立 Python 环境、安装依赖、下载模型与 pf-serve，校验完成后自动登记模型路径。**Magpie 不会在解压插件包时执行 npm `postinstall` 脚本**，因此首次打开插件页面是启动自动安装所需的最后一步；不需要手动打开终端、安装 Python、下载模型或编辑 JSON。
 
 ## 自动下载的模型和运行时
 
@@ -57,7 +61,7 @@ AstrLink ONNX 图、外部权重、tokenizer、Privacy Filter Q8、pf-serve ZIP 
 | balanced | AstrLink + GLiNER2 | 速度与检测覆盖折中 |
 | strict | AstrLink + GLiNER2 + Privacy Filter | 更重视检测覆盖，计算和内存开销更高 |
 
-当前自动安装器会把全部三个模型都下载到本机；默认选用 strict。后续可以替换模型目录下的 profile.json 来调整档位，模型本身无需重复下载。
+当前自动安装器会把全部三个模型都下载到本机；默认选用 strict。自动检测到 NVIDIA 后会先尝试 CUDA 12.6 依赖，如果该依赖组合安装失败，会重建隔离环境并自动回退 CPU；手动指定 CUDA 时则保留明确错误，不偷偷更改用户选择。后续可以替换模型目录下的 profile.json 来调整档位，模型本身无需重复下载。
 
 硬件行为：
 
@@ -94,6 +98,7 @@ PII 检测仍可能漏报或误报。模型输出只能作为本地脱敏链路�
 .
 ├─ index.mjs                    # Magpie Bun 插件宿主入口
 ├─ package.json                 # 插件市场元数据 / page / privacyModels 声明
+├─ PROJECT_VERSIONING.md        # 项目提交计数与版本规则
 ├─ bridge.py                    # Magpie pf-serve 协议桥接与三路检测融合
 ├─ page/                        # Magpie 插件页面及安装完成后的模型登记
 ├─ service/

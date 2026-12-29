@@ -1,8 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import {
   defaultInstallRoot,
+  isInstallComplete,
+  parseJsonText,
   validateAccelerator,
   validateProfile,
   validateReturnTo
@@ -31,4 +35,42 @@ test("return URLs must point back to a Magpie plugin page", () => {
   assert.equal(validateReturnTo("https://example.com/"), "");
   assert.equal(validateReturnTo("file:///C:/secret.txt"), "");
   assert.equal(validateReturnTo("http://127.0.0.1:3417/other"), "");
+});
+
+test("installer result JSON accepts a UTF-8 BOM from legacy PowerShell 5.1", () => {
+  assert.deepEqual(parseJsonText('\uFEFF{"profile":"strict"}'), { profile: "strict" });
+  assert.deepEqual(parseJsonText('{"profile":"daily"}'), { profile: "daily" });
+  assert.throws(() => parseJsonText("{not-json"), SyntaxError);
+});
+
+test("installation is ready only when every required file is under the selected model directory", () => {
+  const installRoot = fs.mkdtempSync(path.join(os.tmpdir(), "magpie-privacy-install-"));
+  const modelRoot = path.join(installRoot, "models", "strict");
+  const requiredFiles = [
+    path.join(installRoot, "venv", "Scripts", "python.exe"),
+    path.join(modelRoot, "profile.json"),
+    path.join(modelRoot, "astrlink", "model_int8.onnx"),
+    path.join(modelRoot, "astrlink", "model_int8.onnx_data"),
+    path.join(modelRoot, "astrlink", "tokenizer.json"),
+    path.join(modelRoot, "gliner2", "config.json"),
+    path.join(modelRoot, "gliner2", "encoder_config", "config.json"),
+    path.join(modelRoot, "gliner2", "model.safetensors"),
+    path.join(modelRoot, "gliner2", "tokenizer.json"),
+    path.join(modelRoot, "privacy-filter-q8.gguf"),
+    path.join(modelRoot, "pf-serve", "pf-serve.exe")
+  ];
+  try {
+    for (const file of requiredFiles) {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, "test");
+    }
+    const result = { profile: "strict", modelPath: modelRoot };
+    assert.equal(isInstallComplete(installRoot, result), true);
+    fs.rmSync(path.join(modelRoot, "gliner2", "encoder_config", "config.json"));
+    assert.equal(isInstallComplete(installRoot, result), false);
+    assert.equal(isInstallComplete(installRoot, { ...result, modelPath: installRoot }), false);
+    assert.equal(isInstallComplete(installRoot, { ...result, profile: "../outside" }), false);
+  } finally {
+    fs.rmSync(installRoot, { recursive: true, force: true });
+  }
 });

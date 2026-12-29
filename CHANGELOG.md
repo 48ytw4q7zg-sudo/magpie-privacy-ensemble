@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.3.8 - 2026-12-29
+
+### Fixed
+- Remove the first-run page's dangling stylesheet reference.
+- Prevent setup query values from being interpreted as HTML and validate the returned local model path.
+- Read PowerShell-generated JSON with or without a UTF-8 BOM and write new installer state as UTF-8 without a BOM.
+- Require the complete model/runtime file set before treating an existing installation as ready.
+
+### Improved
+- Read the package version from package.json instead of duplicating a hard-coded installer version.
+- Preflight at least 8 GB of free disk space before large downloads.
+- Automatically rebuild a clean CPU environment when CUDA dependency installation fails in auto mode.
+- Add regression tests for BOM handling, complete-install validation and first-run page safety.
+- Clarify the Magpie Unofficial discovery listing and market installation lifecycle.
+
+## 0.3.0 - 2026-12-29
+
 ## 0.3.0 - 2026-12-29
 
 ### Added

@@ -51,6 +51,11 @@ export function validateReturnTo(value) {
   }
 }
 
+export function parseJsonText(text) {
+  if (typeof text !== "string") throw new TypeError("JSON input must be text");
+  return JSON.parse(text.charCodeAt(0) === 0xFEFF ? text.slice(1) : text);
+}
+
 function pushLog(line) {
   if (!activeState) return;
   const safe = String(line || "").replace(/\u0000/g, "").slice(0, 500);
@@ -65,18 +70,25 @@ function pushLog(line) {
   }
 }
 
-function isInstallComplete(installRoot, data) {
+export function isInstallComplete(installRoot, data) {
   if (!data || typeof data.modelPath !== "string" || !path.isAbsolute(data.modelPath)) return false;
-  const python = path.join(installRoot, "venv", "Scripts", "python.exe");
+  if (!PROFILES.has(data.profile)) return false;
+
+  const expectedModelPath = path.resolve(installRoot, "models", data.profile);
+  if (path.resolve(data.modelPath) !== expectedModelPath) return false;
+
   const required = [
-    python,
-    path.join(data.modelPath, "profile.json"),
-    path.join(data.modelPath, "astrlink", "model_int8.onnx"),
-    path.join(data.modelPath, "astrlink", "model_int8.onnx_data"),
-    path.join(data.modelPath, "astrlink", "tokenizer.json"),
-    path.join(data.modelPath, "gliner2", "model.safetensors"),
-    path.join(data.modelPath, "privacy-filter-q8.gguf"),
-    path.join(data.modelPath, "pf-serve", "pf-serve.exe")
+    path.join(installRoot, "venv", "Scripts", "python.exe"),
+    path.join(expectedModelPath, "profile.json"),
+    path.join(expectedModelPath, "astrlink", "model_int8.onnx"),
+    path.join(expectedModelPath, "astrlink", "model_int8.onnx_data"),
+    path.join(expectedModelPath, "astrlink", "tokenizer.json"),
+    path.join(expectedModelPath, "gliner2", "config.json"),
+    path.join(expectedModelPath, "gliner2", "encoder_config", "config.json"),
+    path.join(expectedModelPath, "gliner2", "model.safetensors"),
+    path.join(expectedModelPath, "gliner2", "tokenizer.json"),
+    path.join(expectedModelPath, "privacy-filter-q8.gguf"),
+    path.join(expectedModelPath, "pf-serve", "pf-serve.exe")
   ];
   return required.every((file) => {
     try { return fs.statSync(file).isFile(); } catch { return false; }
@@ -85,7 +97,7 @@ function isInstallComplete(installRoot, data) {
 
 function readExistingInstall(installRoot) {
   try {
-    const data = JSON.parse(fs.readFileSync(path.join(installRoot, "install-result.json"), "utf8"));
+    const data = parseJsonText(fs.readFileSync(path.join(installRoot, "install-result.json"), "utf8"));
     return isInstallComplete(installRoot, data) ? data : null;
   } catch {
     return null;
@@ -271,13 +283,13 @@ function startInstall({ installRoot, profile, accelerator, returnTo }) {
       return;
     }
     try {
-      const result = JSON.parse(fs.readFileSync(path.join(installRoot, "install-result.json"), "utf8"));
+      const result = parseJsonText(fs.readFileSync(path.join(installRoot, "install-result.json"), "utf8"));
       if (!isInstallComplete(installRoot, result)) throw new Error("one or more installed files are missing");
       activeState.status = "success";
       activeState.progress = 100;
       activeState.message = "All dependencies and all three model backends are ready.";
       activeState.modelPath = result.modelPath;
-      activeState.revision = result.revision || "0.3.0";
+      activeState.revision = result.revision || "0.3.8";
       activeState.profile = result.profile || activeState.profile;
       activeState.accelerator = result.accelerator || activeState.accelerator;
       pushLog("PROGRESS:100:Setup complete");
@@ -360,7 +372,7 @@ async function handle(request, port, installRoot) {
         message: "A complete installation already exists.",
         logs: [],
         modelPath: previous.modelPath,
-        revision: previous.revision || "0.3.0",
+        revision: previous.revision || "0.3.8",
         error: "",
         returnTo
       };
