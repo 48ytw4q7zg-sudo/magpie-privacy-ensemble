@@ -1,7 +1,7 @@
 [CmdletBinding()]
 param(
     [string]$InstallRoot = "",
-    [ValidateSet("daily", "balanced", "strict")]
+    [ValidateSet("daily", "safe", "balanced", "strict")]
     [string]$Profile = "strict",
     [ValidateSet("auto", "cpu", "cuda126")]
     [string]$Accelerator = "auto"
@@ -9,6 +9,10 @@ param(
 
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
+
+# Windows PowerShell 5.1 may otherwise negotiate an obsolete TLS default
+# when curl.exe is unavailable and Invoke-WebRequest is used as the fallback.
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 
 $PluginRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $PackageManifestPath = Join-Path $PluginRoot "package.json"

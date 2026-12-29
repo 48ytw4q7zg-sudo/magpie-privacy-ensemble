@@ -11,7 +11,7 @@ const PLUGIN_DIR = path.dirname(SERVICE_DIR);
 const UI_DIR = path.join(SERVICE_DIR, "ui");
 const TOKEN = crypto.randomBytes(32).toString("hex");
 const TOKEN_HEADER = "x-magpie-privacy-setup";
-const PROFILES = new Set(["daily", "balanced", "strict"]);
+const PROFILES = new Set(["daily", "safe", "balanced", "strict"]);
 const ACCELERATORS = new Set(["auto", "cpu", "cuda126"]);
 const MAX_BODY = 64 * 1024;
 const LOG_LIMIT = 80;
@@ -40,7 +40,7 @@ export function validateReturnTo(value) {
   if (typeof value !== "string" || value.length > 4096) return "";
   try {
     const url = new URL(value);
-    if (!["http:", "https:", "wails:"].includes(url.protocol)) return "";
+    if (!["http:", "wails:"].includes(url.protocol)) return "";
     if (url.username || url.password) return "";
     if (!/^\/_magpie\/plugin\/[A-Za-z0-9_-]+\/page\/index\.html$/.test(url.pathname)) return "";
     if (url.protocol === "wails:" && url.hostname !== "localhost") return "";
@@ -124,15 +124,14 @@ function jsonResponse(data, status = 200, corsOrigin = null) {
   return new Response(JSON.stringify(data), { status, headers });
 }
 
-function originAllowed(request, port) {
+export function originAllowed(request, port) {
   const origin = request.headers.get("origin");
-  if (!origin || origin === "null") return true;
+  if (!origin) return true;
   return origin === "http://127.0.0.1:" + port || origin === "http://localhost:" + port;
 }
 
 function corsOrigin(request, port) {
   const origin = request.headers.get("origin");
-  if (origin === "null") return "null";
   if (origin === "http://127.0.0.1:" + port || origin === "http://localhost:" + port) return origin;
   return null;
 }
@@ -165,7 +164,7 @@ function responseHeaders(port) {
       "object-src 'none'",
       "base-uri 'none'",
       "form-action 'none'",
-      "frame-ancestors * wails:"
+      "frame-ancestors 'none'"
     ].join("; ")
   };
 }
@@ -289,7 +288,7 @@ function startInstall({ installRoot, profile, accelerator, returnTo }) {
       activeState.progress = 100;
       activeState.message = "All dependencies and all three model backends are ready.";
       activeState.modelPath = result.modelPath;
-      activeState.revision = result.revision || "0.3.9";
+      activeState.revision = result.revision || "0.3.10";
       activeState.profile = result.profile || activeState.profile;
       activeState.accelerator = result.accelerator || activeState.accelerator;
       pushLog("PROGRESS:100:Setup complete");
@@ -338,8 +337,12 @@ async function handle(request, port, installRoot) {
         if (child) return jsonResponse({ ok: false, error: "An installation is already running." }, 409, cors);
         const started = startInstall({
           installRoot,
-          profile: validateProfile(body.profile),
-          accelerator: validateAccelerator(body.accelerator),
+          profile: body.profile == null
+            ? (activeState?.profile || installOptions.profile)
+            : validateProfile(body.profile),
+          accelerator: body.accelerator == null
+            ? (activeState?.accelerator || installOptions.accelerator)
+            : validateAccelerator(body.accelerator),
           returnTo
         });
         return jsonResponse(started, started.ok ? 202 : 400, cors);
@@ -372,7 +375,7 @@ async function handle(request, port, installRoot) {
         message: "A complete installation already exists.",
         logs: [],
         modelPath: previous.modelPath,
-        revision: previous.revision || "0.3.9",
+        revision: previous.revision || "0.3.10",
         error: "",
         returnTo
       };

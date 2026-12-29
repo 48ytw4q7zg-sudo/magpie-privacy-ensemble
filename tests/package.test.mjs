@@ -37,3 +37,39 @@ test("the setup page only references packaged assets and does not inject HTML st
   assert.doesNotMatch(html, /service-placeholder\\.css/);
   assert.doesNotMatch(script, /\\.innerHTML\\s*=/);
 });
+
+
+test("runtime version fallbacks and user-facing release metadata match package.json", () => {
+  const version = pkg.version;
+  for (const relative of ["../service/server.mjs", "../service/ui/app.js", "../page/boot.js"]) {
+    const source = fs.readFileSync(new URL(relative, import.meta.url), "utf8");
+    assert.ok(source.includes('"' + version + '"'), relative + " has a stale version fallback");
+  }
+  const readme = fs.readFileSync(new URL("../README.md", import.meta.url), "utf8");
+  const policy = fs.readFileSync(new URL("../PROJECT_VERSIONING.md", import.meta.url), "utf8");
+  assert.ok(readme.includes("`" + version + "`"));
+  assert.ok(policy.includes("`" + version + "`"));
+});
+
+test("safe profile is accepted by the installer and page registration", () => {
+  const setup = fs.readFileSync(new URL("../scripts/setup.ps1", import.meta.url), "utf8");
+  const service = fs.readFileSync(new URL("../service/server.mjs", import.meta.url), "utf8");
+  const page = fs.readFileSync(new URL("../page/boot.js", import.meta.url), "utf8");
+  assert.match(setup, /ValidateSet\("daily", "safe", "balanced", "strict"\)/);
+  assert.match(service, /new Set\(\["daily", "safe", "balanced", "strict"\]\)/);
+  assert.match(page, /\["daily", "safe", "balanced", "strict"\]/);
+});
+
+test("retry does not override the originally selected profile or accelerator", () => {
+  const service = fs.readFileSync(new URL("../service/server.mjs", import.meta.url), "utf8");
+  const ui = fs.readFileSync(new URL("../service/ui/app.js", import.meta.url), "utf8");
+  assert.match(service, /activeState\?\.profile \|\| installOptions\.profile/);
+  assert.match(service, /activeState\?\.accelerator \|\| installOptions\.accelerator/);
+  assert.doesNotMatch(ui, /profile: "strict"/);
+  assert.doesNotMatch(ui, /accelerator: "auto"/);
+});
+
+test("PowerShell 5.1 fallback explicitly enables TLS 1.2", () => {
+  const setup = fs.readFileSync(new URL("../scripts/setup.ps1", import.meta.url), "utf8");
+  assert.match(setup, /SecurityProtocolType\]::Tls12/);
+});

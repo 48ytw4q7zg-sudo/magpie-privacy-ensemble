@@ -9,9 +9,9 @@
     if (params.get("setup") !== "complete") return false;
     const modelPath = params.get("modelPath") || "";
     const rawProfile = params.get("profile") || "strict";
-    const profile = ["daily", "balanced", "strict"].includes(rawProfile) ? rawProfile : "strict";
-    const rawRevision = params.get("revision") || "0.3.9";
-    const revision = /^\d+\.\d+\.\d+$/.test(rawRevision) ? rawRevision : "0.3.9";
+    const profile = ["daily", "safe", "balanced", "strict"].includes(rawProfile) ? rawProfile : "strict";
+    const rawRevision = params.get("revision") || "0.3.10";
+    const revision = /^\d+\.\d+\.\d+$/.test(rawRevision) ? rawRevision : "0.3.10";
     const absoluteWindowsPath = /^[A-Za-z]:[\\/]/.test(modelPath) || /^\\\\[^\\]+\\[^\\]+/.test(modelPath);
 
     if (!absoluteWindowsPath) {

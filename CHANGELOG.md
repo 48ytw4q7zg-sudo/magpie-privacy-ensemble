@@ -1,11 +1,22 @@
 # Changelog
 
+## 0.3.10 - 2026-12-29
+
+### Fixed
+- Make the safe profile a first-class install/runtime option across the PowerShell installer, local service, Magpie registration page and Python bridge.
+- Preserve the originally selected profile and accelerator when retrying a failed installation.
+- Reject untrusted HTTPS return targets and opaque browser origins; prevent the setup UI from being embedded by arbitrary websites.
+- Enable TLS 1.2 for the Windows PowerShell 5.1 download fallback.
+
+### Improved
+- Add regression coverage for all shipped profiles, return URL restrictions and version fallback consistency.
+- Keep package, installer, page, service, documentation and changelog versions synchronized at main submission 10.
+- Remove duplicate historical headings from the changelog.
+
 ## 0.3.9 - 2026-12-29
 
 ### Fixed
 - Correct the changelog version assertion in the Node CI test to compare actual header lines rather than escaped newline text.
-
-## 0.3.8 - 2026-12-29
 
 ## 0.3.8 - 2026-12-29
 
@@ -21,8 +32,6 @@
 - Automatically rebuild a clean CPU environment when CUDA dependency installation fails in auto mode.
 - Add regression tests for BOM handling, complete-install validation and first-run page safety.
 - Clarify the Magpie Unofficial discovery listing and market installation lifecycle.
-
-## 0.3.0 - 2026-12-29
 
 ## 0.3.0 - 2026-12-29
 

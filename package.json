@@ -1,6 +1,6 @@
 {
   "name": "magpie-privacy-ensemble",
-  "version": "0.3.9",
+  "version": "0.3.10",
   "description": "Magpie local privacy model with automatic first-run installation of AstrLink Guard, GLiNER2-PII and OpenAI Privacy Filter.",
   "type": "module",
   "main": "./index.mjs",

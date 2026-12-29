@@ -1,6 +1,6 @@
 # First-run automatic installation
 
-Project version: `0.3.9` (main submission 9).
+Project version: `0.3.10` (main submission 10).
 
 ## Find and install from Magpie
 
@@ -16,7 +16,7 @@ Magpie intentionally skips npm lifecycle scripts. The package is therefore not a
 
 The installer checks for Windows 10/11 x64 and at least 8 GB free disk space, downloads a pinned uv executable, installs a private managed Python 3.13 runtime, and creates a plugin-specific virtual environment. It selects CUDA 12.6 when an NVIDIA driver is available; in auto mode, if CUDA dependency installation fails, it recreates the virtual environment and retries with CPU dependencies. An explicitly requested CUDA mode does not silently switch.
 
-It then installs the locked Python packages and downloads:
+It then installs the locked Python packages and downloads all three model backends. The installer supports the four profiles daily, safe, balanced and strict:
 - AstrLink Guard INT8 (graph, external data and tokenizer; SHA-256 checked).
 - GLiNER2-PII at a pinned Hugging Face revision.
 - OpenAI Privacy Filter Q8 (size and SHA-256 checked).
@@ -64,5 +64,5 @@ Partial Hugging Face downloads and completed assets are retained for retry. The 
 - No large download starts until the user opens the plugin page in Magpie.
 - Closing the page does not cancel the installer; the local host keeps downloading.
 - The installer never accepts an arbitrary remote URL from the page; download sources and revisions are pinned in the script.
-- The status API binds to `127.0.0.1`, checks Host/Origin, and requires a per-process random token embedded in the setup page.
+- The status API binds to `127.0.0.1`, checks Host/Origin, rejects opaque browser origins, disallows arbitrary HTTPS return targets, forbids cross-site framing and requires a per-process random token embedded in the setup page. Retry retains the selected profile and accelerator.
 - Model inference is local after installation. This plugin does not upload prompts, PII spans or user files.

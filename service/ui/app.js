@@ -36,7 +36,7 @@
     destination.searchParams.set("setup", "complete");
     destination.searchParams.set("modelPath", state.modelPath);
     destination.searchParams.set("profile", state.profile || "strict");
-    destination.searchParams.set("revision", state.revision || "0.3.9");
+    destination.searchParams.set("revision", state.revision || "0.3.10");
     location.replace(destination.href);
   }
 
@@ -76,7 +76,7 @@
   retry.addEventListener("click", async () => {
     retry.disabled = true;
     try {
-      await api("api/retry", "POST", { returnTo, profile: "strict", accelerator: "auto" });
+      await api("api/retry", "POST", { returnTo });
       await poll();
     } catch (e) {
       error.hidden = false;

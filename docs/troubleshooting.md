@@ -8,7 +8,7 @@ If the page reports that Magpie cannot register model options, update Magpie. Th
 
 ## Download fails
 
-Check that the machine can reach GitHub Releases, PyPI/PyTorch and Hugging Face through its network/proxy configuration. Reopen the plugin page and click Retry. The Hugging Face CLI and the runtime downloader keep partial files where possible; verified files are not downloaded again.
+Check that the machine can reach GitHub Releases, PyPI/PyTorch and Hugging Face through its network/proxy configuration. Reopen the plugin page and click Retry. Retry keeps the profile and accelerator selected for the current installation. The Hugging Face CLI and the runtime downloader keep partial files where possible; verified files are not downloaded again.
 
 If a specific file repeatedly fails SHA-256 verification, do not disable verification or use an unrelated mirror. Remove only the failed .part or archive in the local downloads folder and retry.
 

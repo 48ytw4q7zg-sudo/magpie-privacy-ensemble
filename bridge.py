@@ -460,6 +460,7 @@ def merge(per_detector):
 
 PROFILES = {
     "daily": ("astrlink",),
+    "safe": ("astrlink",),
     "balanced": ("astrlink", "gliner2"),
     "strict": ("astrlink", "gliner2", "privacy-filter"),
 }

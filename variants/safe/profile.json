@@ -1,1 +1,4 @@
-{"profile": "daily", "threshold": 0.5}
+{
+  "profile": "safe",
+  "threshold": 0.5
+}

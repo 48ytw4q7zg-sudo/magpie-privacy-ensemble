@@ -104,7 +104,7 @@ class ProfileTests(unittest.TestCase):
         variants = Path(__file__).resolve().parents[1] / "variants"
         expected = {
             "daily": "daily",
-            "safe": "daily",
+            "safe": "safe",
             "balanced": "balanced",
             "strict": "strict",
         }

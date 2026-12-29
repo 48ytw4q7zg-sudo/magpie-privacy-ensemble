@@ -7,6 +7,7 @@ import {
   defaultInstallRoot,
   isInstallComplete,
   parseJsonText,
+  originAllowed,
   validateAccelerator,
   validateProfile,
   validateReturnTo
@@ -14,6 +15,7 @@ import {
 
 test("profile and accelerator input are allow-listed", () => {
   assert.equal(validateProfile("balanced"), "balanced");
+  assert.equal(validateProfile("safe"), "safe");
   assert.equal(validateProfile("STRICT"), "strict");
   assert.equal(validateProfile("../outside"), "strict");
   assert.equal(validateAccelerator("cuda126"), "cuda126");
@@ -35,6 +37,8 @@ test("return URLs must point back to a Magpie plugin page", () => {
   assert.equal(validateReturnTo("https://example.com/"), "");
   assert.equal(validateReturnTo("file:///C:/secret.txt"), "");
   assert.equal(validateReturnTo("http://127.0.0.1:3417/other"), "");
+  assert.equal(validateReturnTo("wails://localhost/_magpie/plugin/0123456789abcdef0123456789abcdef/page/index.html"), "wails://localhost/_magpie/plugin/0123456789abcdef0123456789abcdef/page/index.html");
+  assert.equal(validateReturnTo("https://attacker.example/_magpie/plugin/0123456789abcdef0123456789abcdef/page/index.html"), "");
 });
 
 test("installer result JSON accepts a UTF-8 BOM from legacy PowerShell 5.1", () => {
@@ -73,4 +77,22 @@ test("installation is ready only when every required file is under the selected 
   } finally {
     fs.rmSync(installRoot, { recursive: true, force: true });
   }
+});
+
+
+test("local API accepts only loopback browser origins and rejects opaque origins", () => {
+  const request = (origin) => new Request("http://127.0.0.1:39471/api/status", {
+    headers: origin === undefined ? {} : { origin }
+  });
+  assert.equal(originAllowed(request(undefined), 39471), true);
+  assert.equal(originAllowed(request("http://127.0.0.1:39471"), 39471), true);
+  assert.equal(originAllowed(request("http://localhost:39471"), 39471), true);
+  assert.equal(originAllowed(request("null"), 39471), false);
+  assert.equal(originAllowed(request("https://attacker.example"), 39471), false);
+});
+
+test("setup service blocks arbitrary framing", () => {
+  const source = fs.readFileSync(new URL("../service/server.mjs", import.meta.url), "utf8");
+  assert.match(source, /frame-ancestors 'none'/);
+  assert.doesNotMatch(source, /frame-ancestors \* wails:/);
 });
