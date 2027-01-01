@@ -18,7 +18,7 @@ class ProtocolHelpersTests(unittest.TestCase):
                 "detector failed for private.person@example.test; "
                 "Authorization: Bearer syntheticBearerToken123456; "
                 "token=synthetic-secret-value; "
-                "key=ghp_SYNTHETIC_PRIVATE_TOKEN_1234567890; "
+                "key=ghp_SYNTHETICPRIVATETOKEN1234567890; "
                 "path=/home/alice/private/input.txt"
             )
         finally:
@@ -29,7 +29,7 @@ class ProtocolHelpersTests(unittest.TestCase):
             "private.person@example.test",
             "syntheticBearerToken123456",
             "synthetic-secret-value",
-            "ghp_SYNTHETIC_PRIVATE_TOKEN_1234567890",
+            "ghp_SYNTHETICPRIVATETOKEN1234567890",
             "/home/alice",
         ):
             self.assertNotIn(secret, output)
