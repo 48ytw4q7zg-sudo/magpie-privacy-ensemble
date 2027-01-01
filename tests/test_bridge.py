@@ -304,7 +304,7 @@ class RedactionRegressionTests(unittest.TestCase):
         ):
             self.assertNotIn(secret, output)
         self.assertIn("<redacted-email>", output)
-        self.assertIn("<redacted-key>", output)
+        self.assertIn("token=<redacted>", output)
         self.assertIn("<USER_HOME>", output)
 
     def test_natural_language_with_sensitive_words_is_not_redacted(self):
