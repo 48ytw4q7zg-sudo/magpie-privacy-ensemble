@@ -69,6 +69,9 @@ AstrLink ONNX 图、外部权重、tokenizer、Privacy Filter Q8、pf-serve ZIP 
 - **GLiNER2** 根据 PyTorch 环境使用 CUDA（如可用），否则在 CPU 上运行。
 - **Privacy Filter** 先尝试 Magpie 发布包中的 Vulkan 启动程序；无法启动时回退 CPU 程序。
 - NVIDIA CUDA 12.6 是可选项；没有 NVIDIA 显卡仍可使用 CPU 运行。
+- 超过 20 KB 的长文本会交给 GLiNER2 / Privacy Filter 按 8,000 字符窗口增量处理，窗口间保留 512 字符重叠；检测跨度会换算回原文 UTF-8 字节偏移，避免敏感实体恰好跨块边界时漏检。
+- 慢检测器的单文档总预算仍沿用 profile 的 GLiNER2 / Privacy Filter 时间上限，不会因拆块而给每一块重新发放完整预算；过大批次（超过 40 条文本）仍会跳过重检测器。
+- 推理桥接每 25 个请求在 stderr 记录滚动 512 样本的 P50 / P95 / P99 / max 请求延迟；不会污染 Magpie 的 stdout 二进制协议，也不记录请求正文。
 
 ## 系统要求与支持范围
 
