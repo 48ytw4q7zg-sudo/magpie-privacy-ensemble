@@ -19,6 +19,7 @@ import subprocess
 import threading
 import sys
 import time
+from collections import deque
 
 ALLOWED = {
     "private_person", "private_address", "private_phone",
@@ -461,6 +462,92 @@ class PrivacyFilter:
             except Exception:
                 pass
 
+class RollingLatencyStats:
+    """Bounded rolling request-latency sample with interpolated percentiles."""
+
+    def __init__(self, capacity=512):
+        if isinstance(capacity, bool) or int(capacity) < 1:
+            raise ValueError("capacity must be a positive integer")
+        self._samples = deque(maxlen=int(capacity))
+        self._lock = threading.Lock()
+
+    def add(self, seconds):
+        value = float(seconds)
+        if not math.isfinite(value) or value < 0:
+            return
+        with self._lock:
+            self._samples.append(value)
+
+    @staticmethod
+    def _percentile(values, fraction):
+        if not values:
+            return None
+        ordered = sorted(values)
+        position = (len(ordered) - 1) * fraction
+        lower = int(position)
+        upper = min(len(ordered) - 1, lower + 1)
+        weight = position - lower
+        return ordered[lower] * (1 - weight) + ordered[upper] * weight
+
+    def snapshot(self):
+        with self._lock:
+            values = list(self._samples)
+        return {
+            "samples": len(values),
+            "p50_ms": round(self._percentile(values, 0.50) * 1000, 2) if values else None,
+            "p95_ms": round(self._percentile(values, 0.95) * 1000, 2) if values else None,
+            "p99_ms": round(self._percentile(values, 0.99) * 1000, 2) if values else None,
+            "max_ms": round(max(values) * 1000, 2) if values else None,
+        }
+
+
+def find_chunked_with_budget(detector, text, budget_seconds, detector_name,
+                              window_chars=8000, overlap_chars=512):
+    """Run a detector in overlapping text windows and return absolute UTF-8 byte spans."""
+    if window_chars < 1 or overlap_chars < 0 or overlap_chars >= window_chars:
+        raise ValueError("invalid text window configuration")
+    if len(text) <= window_chars:
+        return run_with_timeout(lambda: detector.find(text), budget_seconds, detector_name)
+
+    deadline = time.monotonic() + float(budget_seconds)
+    step = window_chars - overlap_chars
+    offset_bytes = 0
+    start = 0
+    spans = []
+    while start < len(text):
+        end = min(len(text), start + window_chars)
+        chunk = text[start:end]
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("%s exceeded its %.2fs document budget" %
+                               (detector_name, budget_seconds))
+        found = run_with_timeout(
+            lambda chunk=chunk: detector.find(chunk), remaining, detector_name,
+        )
+        chunk_bytes = len(chunk.encode("utf-8"))
+        for span in found or []:
+            try:
+                local_start = int(span["start"])
+                local_end = int(span["end"])
+            except (KeyError, TypeError, ValueError, OverflowError):
+                continue
+            if 0 <= local_start < local_end <= chunk_bytes:
+                spans.append({
+                    **span,
+                    "start": offset_bytes + local_start,
+                    "end": offset_bytes + local_end,
+                })
+                if len(spans) >= MAX_SPANS_PER_TEXT * 2:
+                    break
+        if end == len(text) or len(spans) >= MAX_SPANS_PER_TEXT * 2:
+            break
+        advance = min(step, len(text) - start)
+        offset_bytes += len(text[start:start + advance].encode("utf-8"))
+        start += advance
+
+    return merge([spans])[:MAX_SPANS_PER_TEXT]
+
+
 def merge(per_detector):
     """Merge valid spans; higher confidence wins, then the longer span."""
     flat = []
@@ -672,6 +759,8 @@ def main():
     inp, out = sys.stdin.buffer, sys.stdout.buffer
     disabled = set()
     warm_until = time.perf_counter() + 2.0
+    latency_stats = RollingLatencyStats(capacity=512)
+    measured_requests = 0
 
     while True:
         while True:
@@ -725,6 +814,7 @@ def main():
             first_done.set()
             continue
 
+        request_started = time.perf_counter()
         try:
             with lock:
                 ready = list(detectors)
@@ -752,8 +842,7 @@ def main():
                     if name in pre:
                         per_detector.append(pre[name][index])
                         continue
-                    if name in ("gliner2", "privacy-filter") and (
-                            size > 20000 or len(texts) > 40):
+                    if name in ("gliner2", "privacy-filter") and len(texts) > 40:
                         skipped[name] += 1
                         continue
                     if name not in effective:
@@ -766,10 +855,13 @@ def main():
                         continue
                     started = time.perf_counter()
                     try:
-                        found = run_with_timeout(
-                            lambda detector=detector, text=text: detector.find(text),
-                            remaining, name,
-                        )
+                        if size > 20000 and name in ("gliner2", "privacy-filter"):
+                            found = find_chunked_with_budget(detector, text, remaining, name)
+                        else:
+                            found = run_with_timeout(
+                                lambda detector=detector, text=text: detector.find(text),
+                                remaining, name,
+                            )
                         per_detector.append(found)
                     except TimeoutError as exc:
                         disabled.add(name)
@@ -806,7 +898,16 @@ def main():
             message = b"detection failed"
             out.write(struct.pack("<II", 1, len(message)) + message)
             out.flush()
-        first_done.set()
+        finally:
+            first_done.set()
+            latency_stats.add(time.perf_counter() - request_started)
+            measured_requests += 1
+            if measured_requests % 25 == 0:
+                sample = latency_stats.snapshot()
+                log("latency: n=%d rolling=%d p50=%.1fms p95=%.1fms p99=%.1fms max=%.1fms" % (
+                    measured_requests, sample["samples"], sample["p50_ms"],
+                    sample["p95_ms"], sample["p99_ms"], sample["max_ms"],
+                ))
 
 if __name__ == "__main__":
     sys.exit(main())
