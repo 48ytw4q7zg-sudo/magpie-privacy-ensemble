@@ -14,6 +14,7 @@ import json
 import math
 import os
 import queue
+import re
 import struct
 import subprocess
 import threading
@@ -55,13 +56,35 @@ def char_to_byte(text):
 
 
 
+def redact_log_message(message):
+    """Remove common credentials, contact identifiers, and user-home paths from diagnostics."""
+    value = str(message)
+    value = re.sub(r"(?i)\bBearer\s+[A-Za-z0-9._~+/-]+=*", "Bearer <redacted>", value)
+    value = re.sub(
+        r"\b(sk-[A-Za-z0-9_-]{12,}|ghp_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,}|xox[baprs]-[A-Za-z0-9-]{10,})\b",
+        "<redacted-key>", value,
+    )
+    value = re.sub(
+        r"(?i)\b(password|passphrase|token|secret|api[_-]?key)([\s:=]+)[^\s,;\"']{4,}",
+        r"\1\2<redacted>", value,
+    )
+    value = re.sub(
+        r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b",
+        "<redacted-email>", value,
+    )
+    value = re.sub(r"[A-Za-z]:\\Users\\[^\\/\s\"']+", "<USER_HOME>", value)
+    value = re.sub(r"/(Users|home)/[^/\s\"']+", "<USER_HOME>", value)
+    return value
+
+
 def log(msg):
     try:
-        sys.stderr.write("bridge: %s\n" % msg)
+        # Detector exceptions may include fragments of the input document.
+        # Always sanitize at the single diagnostic-output boundary.
+        sys.stderr.write("bridge: %s\n" % redact_log_message(msg))
         sys.stderr.flush()
     except Exception:
         pass
-
 
 
 MAX_HELLO_BYTES = 64 * 1024
