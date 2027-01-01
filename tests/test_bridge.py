@@ -209,6 +209,57 @@ class ProfileTests(unittest.TestCase):
             self.assertEqual(config["threshold"], 0.8)
 
 
+
+    def test_long_entity_over_512_characters_crossing_default_window_is_detected(self):
+        secret = "S" * 700
+        prefix = ("前" * 10) + ("x" * (7900 - 10))
+        text = prefix + secret + ("y" * 300)
+
+        class LongBoundaryDetector:
+            def find(self, chunk):
+                start = chunk.find(secret)
+                if start < 0:
+                    return []
+                c2b = bridge.char_to_byte(chunk)
+                return [{
+                    "start": c2b[start],
+                    "end": c2b[start + len(secret)],
+                    "score": 0.99,
+                    "label": "secret",
+                }]
+
+        spans = bridge.find_chunked_with_budget(
+            LongBoundaryDetector(), text, 2.0, "long-boundary",
+        )
+        expected_start = len(prefix.encode("utf-8"))
+        expected_end = expected_start + len(secret.encode("utf-8"))
+        self.assertEqual(
+            [(span["start"], span["end"], span["label"]) for span in spans],
+            [(expected_start, expected_end, "secret")],
+        )
+        self.assertEqual(
+            text.encode("utf-8")[spans[0]["start"]:spans[0]["end"]].decode("utf-8"),
+            secret,
+        )
+
+    def test_quoted_multiword_credentials_are_redacted_as_a_whole_value(self):
+        message = (
+            'password="correct horse battery staple"; '
+            "passphrase='multi word private phrase'; "
+            'api_key="key material with embedded spaces"; '
+            'token="bearer token value across words"'
+        )
+        output = bridge.redact_log_message(message)
+        for secret in (
+            "correct horse battery staple",
+            "multi word private phrase",
+            "key material with embedded spaces",
+            "bearer token value across words",
+        ):
+            self.assertNotIn(secret, output)
+        self.assertEqual(output.count("<redacted>"), 4)
+
+
 if __name__ == "__main__":
     unittest.main()
 
