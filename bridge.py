@@ -72,6 +72,16 @@ def redact_log_message(message):
         r"(?i)\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b",
         "<redacted-email>", value,
     )
+    value = re.sub(r"(?<!\d)(?:\+?86[- ]?)?1[3-9]\d{9}(?!\d)", "<redacted-phone>", value)
+    value = re.sub(
+        r"(?<!\d)(?:\+?1[\s.-]?)?(?:\([2-9]\d{2}\)|[2-9]\d{2})[\s.-]?[2-9]\d{2}[\s.-]?\d{4}(?!\d)",
+        "<redacted-phone>", value,
+    )
+    value = re.sub(
+        r"(?<![\d.])(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)"
+        r"(?:\.(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}(?![\d.])",
+        "<redacted-ip>", value,
+    )
     value = re.sub(r"[A-Za-z]:\\Users\\[^\\/\s\"']+", "<USER_HOME>", value)
     value = re.sub(r"/(Users|home)/[^/\s\"']+", "<USER_HOME>", value)
     return value
