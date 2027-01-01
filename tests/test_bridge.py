@@ -9,6 +9,35 @@ import bridge
 
 
 class ProtocolHelpersTests(unittest.TestCase):
+    def test_diagnostic_logs_redact_emails_credentials_and_user_paths(self):
+        stream = io.StringIO()
+        original_stderr = bridge.sys.stderr
+        bridge.sys.stderr = stream
+        try:
+            bridge.log(
+                "detector failed for private.person@example.test; "
+                "Authorization: Bearer syntheticBearerToken123456; "
+                "token=synthetic-secret-value; "
+                "key=ghp_SYNTHETIC_PRIVATE_TOKEN_1234567890; "
+                "path=/home/alice/private/input.txt"
+            )
+        finally:
+            bridge.sys.stderr = original_stderr
+
+        output = stream.getvalue()
+        for secret in (
+            "private.person@example.test",
+            "syntheticBearerToken123456",
+            "synthetic-secret-value",
+            "ghp_SYNTHETIC_PRIVATE_TOKEN_1234567890",
+            "/home/alice",
+        ):
+            self.assertNotIn(secret, output)
+        self.assertIn("<redacted-email>", output)
+        self.assertIn("Bearer <redacted>", output)
+        self.assertIn("<redacted-key>", output)
+        self.assertIn("<USER_HOME>", output)
+
     def test_read_exact_handles_short_reads(self):
         class ShortReader:
             def __init__(self, data):
