@@ -81,7 +81,7 @@ def redact_log_message(message):
     # Only redact an explicit key/value assignment, not natural-language
     # phrases such as "secret sauce" or "token budget".
     value = re.sub(
-        r"(?i)\b(password|passphrase|token|secret|api[_-]?key)(\s*[:=]\s*)[^\s,;\"']{4,}",
+        r"(?i)\b(password|passphrase|token|secret|api[_-]?key)(\s*[:=]\s*)(?:\"[^\"]{4,}\"|'[^']{4,}'|[^\s,;]{4,})",
         r"\1\2<redacted>", value,
     )
     value = re.sub(
