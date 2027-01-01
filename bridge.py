@@ -146,6 +146,31 @@ def run_with_timeout(fn, timeout, detector_name):
     return value
 
 
+ASTRLINK_BATCH_MIN_SECONDS = 5.0
+ASTRLINK_BATCH_MAX_SECONDS = 30.0
+
+
+def astrlink_batch_budget(texts):
+    """Scale the primary detector's hard deadline with bounded request size."""
+    total_bytes = sum(len(text.encode("utf-8")) for text in texts)
+    growth_bytes = max(0, total_bytes - 64 * 1024)
+    return min(ASTRLINK_BATCH_MAX_SECONDS,
+               ASTRLINK_BATCH_MIN_SECONDS + growth_bytes / (256 * 1024) * 5.0)
+
+
+def run_astrlink_batch(detector, texts, timeout=None):
+    """Run the required primary detector under a hard caller-side deadline."""
+    budget = astrlink_batch_budget(texts) if timeout is None else timeout
+    result = run_with_timeout(
+        lambda: detector.find_many(texts),
+        budget,
+        "astrlink",
+    )
+    if not isinstance(result, (list, tuple)) or len(result) != len(texts):
+        raise RuntimeError("AstrLink returned an invalid batch result")
+    return result
+
+
 class AstrLink:
     """int8 ONNX guard: 21 BIO labels, 510-token windows, byte offsets."""
 
@@ -732,10 +757,15 @@ def main():
             pre = {}
             for name, detector in ready:
                 if name == "astrlink" and hasattr(detector, "find_many"):
-                    result = detector.find_many(texts)
-                    if len(result) != len(texts):
-                        raise RuntimeError("AstrLink returned an invalid batch size")
-                    pre[name] = result
+                    try:
+                        pre[name] = run_astrlink_batch(detector, texts)
+                    except Exception as exc:
+                        # AstrLink is the required primary detector. A timeout or
+                        # failure must terminate this bridge instead of returning
+                        # a successful but incompletely inspected response. Exiting
+                        # also kills any still-running daemon inference thread.
+                        log("AstrLink batch failed; terminating bridge: %s" % exc)
+                        return 1
 
             scale = min(1.0, max(0.15, 10.0 / max(1, len(texts))))
             effective = {name: budget * scale for name, budget in caps.items()}

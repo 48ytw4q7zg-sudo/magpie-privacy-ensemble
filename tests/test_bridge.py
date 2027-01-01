@@ -34,6 +34,40 @@ class ProtocolHelpersTests(unittest.TestCase):
     def test_empty_frame_is_supported(self):
         self.assertEqual(bridge.read_exact(io.BytesIO(b""), 0), b"")
 
+    def test_astrlink_batch_returns_one_result_per_text(self):
+        class FakeAstrLink:
+            def find_many(self, texts):
+                return [[] for _ in texts]
+
+        self.assertEqual(bridge.run_astrlink_batch(FakeAstrLink(), ["one", "two"]), [[], []])
+
+    def test_astrlink_batch_rejects_a_short_result(self):
+        class FakeAstrLink:
+            def find_many(self, texts):
+                return [[]]
+
+        with self.assertRaisesRegex(RuntimeError, "invalid batch result"):
+            bridge.run_astrlink_batch(FakeAstrLink(), ["one", "two"])
+
+    def test_astrlink_batch_timeout_is_bounded_and_propagated(self):
+        release = threading.Event()
+
+        class BlockingAstrLink:
+            def find_many(self, texts):
+                release.wait(2)
+                return [[] for _ in texts]
+
+        try:
+            with self.assertRaises(TimeoutError):
+                bridge.run_astrlink_batch(BlockingAstrLink(), ["sensitive"], timeout=0.02)
+        finally:
+            release.set()
+
+    def test_astrlink_batch_budget_has_a_floor_and_hard_ceiling(self):
+        self.assertEqual(bridge.astrlink_batch_budget(["short"]), 5.0)
+        large = "x" * (4 * 1024 * 1024)
+        self.assertEqual(bridge.astrlink_batch_budget([large]), 30.0)
+
     def test_call_with_timeout_returns_result(self):
         self.assertEqual(bridge.run_with_timeout(lambda: 42, 0.5, "unit"), 42)
 
