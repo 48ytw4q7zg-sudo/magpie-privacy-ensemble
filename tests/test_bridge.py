@@ -175,3 +175,54 @@ class ProfileTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class StreamingRedactionAndLatencyTests(unittest.TestCase):
+    def test_chunked_detector_preserves_utf8_offsets_and_boundary_entities(self):
+        secret = "secret@example.com"
+        text = "前" * 18 + secret + "尾" * 20
+
+        class FakeDetector:
+            def find(self, chunk):
+                start = chunk.find(secret)
+                if start < 0:
+                    return []
+                c2b = bridge.char_to_byte(chunk)
+                return [{
+                    "start": c2b[start],
+                    "end": c2b[start + len(secret)],
+                    "score": 0.99,
+                    "label": "private_email",
+                }]
+
+        spans = bridge.find_chunked_with_budget(
+            FakeDetector(), text, 1.0, "fake", window_chars=24, overlap_chars=10,
+        )
+        expected_start = len(("前" * 18).encode("utf-8"))
+        expected_end = expected_start + len(secret.encode("utf-8"))
+        self.assertEqual(
+            [(span["start"], span["end"], span["label"]) for span in spans],
+            [(expected_start, expected_end, "private_email")],
+        )
+        self.assertEqual(text.encode("utf-8")[spans[0]["start"]:spans[0]["end"]].decode(), secret)
+
+    def test_chunked_detector_rejects_invalid_window_settings(self):
+        with self.assertRaises(ValueError):
+            bridge.find_chunked_with_budget(object(), "text", 1.0, "fake", window_chars=10, overlap_chars=10)
+
+    def test_rolling_latency_stats_reports_p95_p99_and_bounds_memory(self):
+        stats = bridge.RollingLatencyStats(capacity=4)
+        for value in (0.1, 0.2, 0.3, 0.4, 0.5):
+            stats.add(value)
+        snapshot = stats.snapshot()
+        self.assertEqual(snapshot["samples"], 4)
+        self.assertEqual(snapshot["p50_ms"], 350.0)
+        self.assertEqual(snapshot["p95_ms"], 485.0)
+        self.assertEqual(snapshot["p99_ms"], 497.0)
+        self.assertEqual(snapshot["max_ms"], 500.0)
+
+    def test_rolling_latency_stats_ignores_nonfinite_and_negative_values(self):
+        stats = bridge.RollingLatencyStats()
+        for value in (float("nan"), float("inf"), -1):
+            stats.add(value)
+        self.assertEqual(stats.snapshot()["samples"], 0)
