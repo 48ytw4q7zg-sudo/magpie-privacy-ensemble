@@ -565,8 +565,13 @@ def find_chunked_with_budget(detector, text, budget_seconds, detector_name,
     if len(text) <= window_chars:
         return run_with_timeout(lambda: detector.find(text), budget_seconds, detector_name)
 
+    # Keep enough context for bounded long-form secrets / identifiers that cross
+    # a window boundary. The effective overlap is at least one quarter of the
+    # window, capped at 2,048 characters; the request-wide deadline still applies.
+    effective_overlap = max(overlap_chars, min(2048, window_chars // 4))
+    effective_overlap = min(effective_overlap, window_chars - 1)
     deadline = time.monotonic() + float(budget_seconds)
-    step = window_chars - overlap_chars
+    step = window_chars - effective_overlap
     offset_bytes = 0
     start = 0
     spans = []
