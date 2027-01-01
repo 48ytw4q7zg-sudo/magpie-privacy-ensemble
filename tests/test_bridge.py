@@ -284,3 +284,74 @@ class StreamingRedactionAndLatencyTests(unittest.TestCase):
         for value in (float("nan"), float("inf"), -1):
             stats.add(value)
         self.assertEqual(stats.snapshot()["samples"], 0)
+
+
+class RedactionRegressionTests(unittest.TestCase):
+    def test_url_and_html_encoded_private_values_are_redacted(self):
+        message = (
+            "email=private.person%40example.test "
+            "token%3Dsk-syntheticEncodedSecret98765 "
+            "contact=alice&#64;example.test "
+            "home=%2Fhome%2Falice%2Fprivate.txt"
+        )
+        output = bridge.redact_log_message(message)
+        for secret in (
+            "private.person@example.test",
+            "sk-syntheticEncodedSecret98765",
+            "alice@example.test",
+            "/home/alice",
+            "private.txt",
+        ):
+            self.assertNotIn(secret, output)
+        self.assertIn("<redacted-email>", output)
+        self.assertIn("<redacted-key>", output)
+        self.assertIn("<USER_HOME>", output)
+
+    def test_natural_language_with_sensitive_words_is_not_redacted(self):
+        prose = (
+            "Bearer authentication is enabled; the secret sauce and token budget "
+            "are documented in the API key rotation guide."
+        )
+        self.assertEqual(bridge.redact_log_message(prose), prose)
+
+    def test_encoded_non_sensitive_text_is_decoded_but_not_misclassified(self):
+        prose = "status=ready; path=%2Fdocs%2Fguide; version=1.2.3"
+        self.assertEqual(
+            bridge.redact_log_message(prose),
+            "status=ready; path=/docs/guide; version=1.2.3",
+        )
+
+    def test_sensitive_entity_crossing_chunk_boundary_keeps_utf8_byte_offsets(self):
+        secret = "repeat@example.com"
+        prefix = "隐私信息："
+        text = prefix + ("x" * 21) + secret + ("y" * 30)
+        window_chars = len(prefix) + 24
+        overlap_chars = len(secret) + 4
+
+        class BoundaryDetector:
+            def find(self, chunk):
+                pos = chunk.find(secret)
+                if pos < 0:
+                    return []
+                offsets = bridge.char_to_byte(chunk)
+                return [{
+                    "start": offsets[pos],
+                    "end": offsets[pos + len(secret)],
+                    "score": 0.99,
+                    "label": "private_email",
+                }]
+
+        spans = bridge.find_chunked_with_budget(
+            BoundaryDetector(), text, 1.0, "boundary",
+            window_chars=window_chars, overlap_chars=overlap_chars,
+        )
+        expected_start = len((prefix + ("x" * 21)).encode("utf-8"))
+        expected_end = expected_start + len(secret.encode("utf-8"))
+        self.assertEqual(
+            [(span["start"], span["end"]) for span in spans],
+            [(expected_start, expected_end)],
+        )
+        self.assertEqual(
+            text.encode("utf-8")[expected_start:expected_end].decode("utf-8"),
+            secret,
+        )

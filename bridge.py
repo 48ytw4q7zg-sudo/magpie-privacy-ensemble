@@ -10,6 +10,7 @@ Usage: bridge.py <weights-root>
   <root>/pf-serve/pf-serve.exe + <root>/privacy-filter-q8.gguf
 """
 import atexit
+import html
 import json
 import math
 import os
@@ -20,6 +21,7 @@ import subprocess
 import threading
 import sys
 import time
+from urllib.parse import unquote
 from collections import deque
 
 ALLOWED = {
@@ -59,13 +61,27 @@ def char_to_byte(text):
 def redact_log_message(message):
     """Remove common credentials, contact identifiers, and user-home paths from diagnostics."""
     value = str(message)
-    value = re.sub(r"(?i)\bBearer\s+[A-Za-z0-9._~+/-]+=*", "Bearer <redacted>", value)
+    # Logs may contain URL-encoded or HTML-escaped input from upstream systems.
+    # Decode a bounded number of layers before matching so encoding cannot hide PII.
+    for _ in range(2):
+        decoded = html.unescape(unquote(value))
+        if decoded == value:
+            break
+        value = decoded
+    # Avoid treating prose such as "Bearer authentication" as a credential.
+    value = re.sub(
+        r"(?i)\bBearer\s+(?!authentication\b|authorization\b|credentials?\b)"
+        r"[A-Za-z0-9._~+/-]{12,}=*",
+        "Bearer <redacted>", value,
+    )
     value = re.sub(
         r"\b(sk-[A-Za-z0-9_-]{12,}|ghp_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,}|xox[baprs]-[A-Za-z0-9-]{10,})\b",
         "<redacted-key>", value,
     )
+    # Only redact an explicit key/value assignment, not natural-language
+    # phrases such as "secret sauce" or "token budget".
     value = re.sub(
-        r"(?i)\b(password|passphrase|token|secret|api[_-]?key)([\s:=]+)[^\s,;\"']{4,}",
+        r"(?i)\b(password|passphrase|token|secret|api[_-]?key)(\s*[:=]\s*)[^\s,;\"']{4,}",
         r"\1\2<redacted>", value,
     )
     value = re.sub(
