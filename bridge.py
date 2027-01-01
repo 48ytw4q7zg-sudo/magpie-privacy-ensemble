@@ -504,7 +504,14 @@ class RollingLatencyStats:
 def find_chunked_with_budget(detector, text, budget_seconds, detector_name,
                               window_chars=8000, overlap_chars=512):
     """Run a detector in overlapping text windows and return absolute UTF-8 byte spans."""
-    if window_chars < 1 or overlap_chars < 0 or overlap_chars >= window_chars:
+    if (isinstance(budget_seconds, bool)
+            or not isinstance(budget_seconds, (int, float))
+            or not math.isfinite(float(budget_seconds))
+            or budget_seconds <= 0):
+        raise TimeoutError("%s has an invalid document budget" % detector_name)
+    if (isinstance(window_chars, bool) or not isinstance(window_chars, int)
+            or isinstance(overlap_chars, bool) or not isinstance(overlap_chars, int)
+            or window_chars < 1 or overlap_chars < 0 or overlap_chars >= window_chars):
         raise ValueError("invalid text window configuration")
     if len(text) <= window_chars:
         return run_with_timeout(lambda: detector.find(text), budget_seconds, detector_name)
