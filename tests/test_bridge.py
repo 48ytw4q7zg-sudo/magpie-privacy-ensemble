@@ -210,6 +210,28 @@ class StreamingRedactionAndLatencyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             bridge.find_chunked_with_budget(object(), "text", 1.0, "fake", window_chars=10, overlap_chars=10)
 
+    def test_chunked_detector_rejects_invalid_long_document_budgets(self):
+        class NeverCalled:
+            def find(self, _chunk):
+                raise AssertionError("invalid budgets must be rejected before inference")
+
+        detector = NeverCalled()
+        long_text = "x" * 30
+        for invalid in (True, False, 0, -1, float("nan"), float("inf"), "1"):
+            with self.subTest(budget=invalid):
+                with self.assertRaises(TimeoutError):
+                    bridge.find_chunked_with_budget(
+                        detector, long_text, invalid, "fake",
+                        window_chars=10, overlap_chars=2,
+                    )
+
+    def test_chunked_detector_rejects_boolean_window_sizes(self):
+        with self.assertRaises(ValueError):
+            bridge.find_chunked_with_budget(
+                object(), "long enough", 1.0, "fake",
+                window_chars=True, overlap_chars=0,
+            )
+
     def test_rolling_latency_stats_reports_p95_p99_and_bounds_memory(self):
         stats = bridge.RollingLatencyStats(capacity=4)
         for value in (0.1, 0.2, 0.3, 0.4, 0.5):
