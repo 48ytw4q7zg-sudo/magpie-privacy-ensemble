@@ -19,7 +19,9 @@ class ProtocolHelpersTests(unittest.TestCase):
                 "Authorization: Bearer syntheticBearerToken123456; "
                 "token=synthetic-secret-value; "
                 "key=ghp_SYNTHETICPRIVATETOKEN1234567890; "
-                "path=/home/alice/private/input.txt"
+                "path=/home/alice/private/input.txt; "
+                "phone=13800138000; alternate=+1 (415) 555-2671; "
+                "remote=192.168.1.24"
             )
         finally:
             bridge.sys.stderr = original_stderr
@@ -31,12 +33,17 @@ class ProtocolHelpersTests(unittest.TestCase):
             "synthetic-secret-value",
             "ghp_SYNTHETICPRIVATETOKEN1234567890",
             "/home/alice",
+            "13800138000",
+            "+1 (415) 555-2671",
+            "192.168.1.24",
         ):
             self.assertNotIn(secret, output)
         self.assertIn("<redacted-email>", output)
         self.assertIn("Bearer <redacted>", output)
         self.assertIn("<redacted-key>", output)
         self.assertIn("<USER_HOME>", output)
+        self.assertIn("<redacted-phone>", output)
+        self.assertIn("<redacted-ip>", output)
 
     def test_read_exact_handles_short_reads(self):
         class ShortReader:
