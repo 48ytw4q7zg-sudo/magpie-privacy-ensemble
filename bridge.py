@@ -120,6 +120,26 @@ MAX_TOTAL_REQUEST_BYTES = 4 * 1024 * 1024
 MAX_SPANS_PER_TEXT = 512
 
 
+def cap_spans_fail_closed(spans, text_byte_length):
+    """Cap protocol output without silently exposing entities beyond the span limit.
+
+    When more than 512 entities are found, preserve the first 511 precise spans
+    and conservatively redact the remainder of the document as one secret span.
+    """
+    ordered = sorted(spans, key=lambda span: (span["start"], span["end"]))
+    if len(ordered) <= MAX_SPANS_PER_TEXT:
+        return ordered
+    tail_start = ordered[MAX_SPANS_PER_TEXT - 1]["start"]
+    if not (0 <= tail_start < text_byte_length):
+        raise ValueError("span overflow cannot be represented safely")
+    return ordered[:MAX_SPANS_PER_TEXT - 1] + [{
+        "start": tail_start,
+        "end": text_byte_length,
+        "score": 1.0,
+        "label": "secret",
+    }]
+
+
 def read_exact(stream, size):
     """Read exactly size bytes or raise EOFError; never accept short frames."""
     if size < 0:
@@ -606,7 +626,7 @@ def find_chunked_with_budget(detector, text, budget_seconds, detector_name,
         offset_bytes += len(text[start:start + advance].encode("utf-8"))
         start += advance
 
-    return merge([spans])[:MAX_SPANS_PER_TEXT]
+    return cap_spans_fail_closed(merge([spans]), len(text.encode("utf-8")))
 
 
 def merge(per_detector):
@@ -938,8 +958,8 @@ def main():
                         spent[name] += time.perf_counter() - started
 
                 spans = merge(per_detector)
-                spans = [span for span in spans
-                         if span["end"] <= size][:MAX_SPANS_PER_TEXT]
+                spans = [span for span in spans if span["end"] <= size]
+                spans = cap_spans_fail_closed(spans, size)
                 response += struct.pack("<I", len(spans))
                 for span in spans:
                     start, end = span["start"], span["end"]
