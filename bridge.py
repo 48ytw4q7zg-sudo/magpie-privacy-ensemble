@@ -599,12 +599,39 @@ def find_chunked_with_budget(detector, text, budget_seconds, detector_name,
         end = min(len(text), start + window_chars)
         chunk = text[start:end]
         remaining = deadline - time.monotonic()
+
+        def fail_closed_tail():
+            # Never discard completed-window detections when a later window
+            # times out or errors. A span crossing the current window boundary
+            # starts before offset_bytes, so move the conservative tail start
+            # back to cover the complete crossing entity.
+            text_byte_length = len(text.encode("utf-8"))
+            crossing_starts = [
+                span["start"] for span in spans
+                if span["start"] < offset_bytes < span["end"]
+            ]
+            tail_start = min([offset_bytes, *crossing_starts])
+            if not 0 <= tail_start < text_byte_length:
+                raise ValueError("chunk failure tail cannot be represented safely")
+            spans.append({
+                "start": tail_start,
+                "end": text_byte_length,
+                "score": 1.0,
+                "label": "secret",
+            })
+
         if remaining <= 0:
-            raise TimeoutError("%s exceeded its %.2fs document budget" %
-                               (detector_name, budget_seconds))
-        found = run_with_timeout(
-            lambda chunk=chunk: detector.find(chunk), remaining, detector_name,
-        )
+            fail_closed_tail()
+            break
+        try:
+            found = run_with_timeout(
+                lambda chunk=chunk: detector.find(chunk), remaining, detector_name,
+            )
+        except Exception:
+            # The caller may continue with other detectors, but this detector's
+            # partial scan must not be silently dropped and reported as complete.
+            fail_closed_tail()
+            break
         chunk_bytes = len(chunk.encode("utf-8"))
         for span in found or []:
             try:

@@ -372,6 +372,38 @@ class RedactionRegressionTests(unittest.TestCase):
             "status=ready; path=/docs/guide; version=1.2.3",
         )
 
+    def test_chunk_timeout_redacts_unscanned_tail_and_entity_crossing_boundary(self):
+        class TimingOutDetector:
+            def __init__(self):
+                self.calls = 0
+
+            def find(self, _chunk):
+                self.calls += 1
+                if self.calls == 1:
+                    return [
+                        {"start": 100, "end": 120, "score": 0.99, "label": "private_email"},
+                        # This entity begins before the next window and ends inside it.
+                        {"start": 500, "end": 520, "score": 0.99, "label": "private_phone"},
+                    ]
+                raise TimeoutError("synthetic later-window timeout")
+
+        text = "x" * 2048
+        detector = TimingOutDetector()
+        spans = bridge.find_chunked_with_budget(
+            detector, text, 5.0, "timeout-fixture",
+            window_chars=1024, overlap_chars=512,
+        )
+
+        self.assertEqual(
+            spans,
+            [
+                {"start": 100, "end": 120, "score": 0.99, "label": "private_email"},
+                {"start": 500, "end": len(text.encode("utf-8")),
+                 "score": 1.0, "label": "secret"},
+            ],
+        )
+        self.assertEqual(detector.calls, 2)
+
     def test_sensitive_entity_crossing_chunk_boundary_keeps_utf8_byte_offsets(self):
         secret = "repeat@example.com"
         prefix = "隐私信息："
