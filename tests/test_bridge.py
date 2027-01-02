@@ -406,3 +406,67 @@ class RedactionRegressionTests(unittest.TestCase):
             text.encode("utf-8")[expected_start:expected_end].decode("utf-8"),
             secret,
         )
+
+
+
+class SpanLimitSafetyTests(unittest.TestCase):
+    def test_overflow_keeps_precise_prefix_and_redacts_the_entire_remaining_tail(self):
+        text_bytes = 3000
+        spans = [
+            {
+                "start": index * 3,
+                "end": index * 3 + 1,
+                "score": 0.99,
+                "label": "private_email",
+            }
+            for index in range(513)
+        ]
+
+        capped = bridge.cap_spans_fail_closed(spans, text_bytes)
+
+        self.assertEqual(len(capped), bridge.MAX_SPANS_PER_TEXT)
+        self.assertEqual(capped[:511], spans[:511])
+        self.assertEqual(
+            capped[-1],
+            {
+                "start": spans[511]["start"],
+                "end": text_bytes,
+                "score": 1.0,
+                "label": "secret",
+            },
+        )
+        # Every original span after the precise prefix is contained in the
+        # conservative tail redaction; no overflow entity can remain exposed.
+        for original in spans[511:]:
+            self.assertLessEqual(capped[-1]["start"], original["start"])
+            self.assertGreaterEqual(capped[-1]["end"], original["end"])
+
+    def test_exact_span_limit_does_not_trigger_conservative_tail_redaction(self):
+        spans = [
+            {
+                "start": index * 2,
+                "end": index * 2 + 1,
+                "score": 0.95,
+                "label": "private_phone",
+            }
+            for index in range(bridge.MAX_SPANS_PER_TEXT)
+        ]
+
+        capped = bridge.cap_spans_fail_closed(spans, 2048)
+
+        self.assertEqual(capped, spans)
+        self.assertNotEqual(capped[-1]["label"], "secret")
+
+    def test_overflow_with_invalid_tail_offset_fails_closed_instead_of_dropping_spans(self):
+        spans = [
+            {
+                "start": index,
+                "end": index + 1,
+                "score": 0.9,
+                "label": "secret",
+            }
+            for index in range(513)
+        ]
+
+        with self.assertRaisesRegex(ValueError, "cannot be represented safely"):
+            bridge.cap_spans_fail_closed(spans, 0)
